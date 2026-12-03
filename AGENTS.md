@@ -488,6 +488,11 @@ desligada. Código: `lib/dublados.js` (resolução), `lib/tmdbLite.js` (catálog
 
 - **Catálogo**: populares do TMDB em pt-BR (`/api/dublados/list`). A grade do RedeCanais é montada por JS
   e a busca `/search/` responde **403 até pelo relay** — não dá para listar o site.
+- **Rede (o que fazia "não encontrado" no Render)**: toda busca da aba passa pelo
+  `extractFetch.fetchSmart` (direto → relay residencial → **Worker**). Do datacenter o `/filme/<slug>/`,
+  a API do Dooplay e as páginas de "outras fontes" levam desafio do Cloudflare no direto e respondem
+  **200 pelo Worker** (medido); com `fetch` cru a aba ficava vazia só no Render. O Logs mostra
+  `(direto)`/`(worker)` em cada tentativa.
 - **Resolução** (`/api/dublados/servers?id&title&year`): variações de slug a partir do título pt-BR/original
   (`/alternative_titles` do TMDB) → `GET /filme/<slug>/` (responde 200 até de datacenter) → `data-post` +
   `data-nume` → API do tema Dooplay `/wp-json/dooplayer/v1/<post>/movie/<n>` (250 ms entre chamadas, cache
@@ -499,7 +504,8 @@ desligada. Código: `lib/dublados.js` (resolução), `lib/tmdbLite.js` (catálog
 - **Outras fontes** (`/api/dublados/web`): busca "assistir <título> online grátis dublado" no
   DuckDuckGo/Bing (`lib/websearch.js`), sonda as páginas e lê os `data-url` das abas
   `#canais-dublado`/`#canais-legendado` (padrão Seriesflix: plenoflu, vaiquecol…) e `data-tipo/data-url`
-  soltos, além de iframe e `.m3u8/.mp4`. O painel mostra "Outras fontes (N)" mesmo quando o RedeCanais
+  soltos, além de iframe e `.m3u8/.mp4`. Se o motor do `websearch` voltar vazio, cai numa busca simples
+  (DDG/Bing pelo `fetchSmart`) e sonda os 8 primeiros links — também com `via` no Logs. O painel mostra "Outras fontes (N)" mesmo quando o RedeCanais
   falha; clique abre o embed (ou `<video>` + hls.js quando é mídia direta).
 - **Por que embed e não extração**: os seis players bloqueiam extração server-side — SuperFlix
   (`superflixapi.boats`) responde Turnstile; `mgeb.lat|space` entrega um HLS cujo proxy `hls.php`
