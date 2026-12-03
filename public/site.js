@@ -46,7 +46,8 @@
   function draft() {
     return {
       maintenance: { on: $('siteMaint').checked, message: $('siteMsg').value.trim() },
-      moved: { on: $('siteMoved').checked, url: $('siteUrl').value.trim() }
+      moved: { on: $('siteMoved').checked, url: $('siteUrl').value.trim() },
+      novelas: { on: $('siteNovelas').checked }
     };
   }
 
@@ -83,6 +84,7 @@
     $('siteMsg').placeholder = data.defaultMessage || '';
     $('siteMoved').checked = data.moved.on;
     $('siteUrl').value = data.moved.url || '';
+    $('siteNovelas').checked = Boolean(data.novelas && data.novelas.on);
     paintSwitches();
     paintLive();
     paintPersist();

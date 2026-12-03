@@ -406,6 +406,38 @@ variável própria dele.
   sempre por `textContent`. A busca reordena pelo título e marca "🎬 filme" a partir de 40 min;
   o checkbox "só filme" filtra na tela.
 
+## Novelas (aba com interruptor; fonte NovelasFlix)
+
+Aba **Novelas** no menu: catálogo, busca e player de episódios de novelas. Fica **desligada** para os
+visitantes até o admin ligar em **Site → "Aba Novelas"** (`siteStatus.novelas.on`, guardado no Supabase junto
+com manutenção/URL); o admin vê a aba mesmo desligada, para testar. Não é um provedor da cascata: o catálogo
+não vem do TMDB, então a aba tem endpoints próprios em `server.js`:
+
+- `GET /api/novelas/config` — `{enabled, admin}` (o front decide se mostra o botão).
+- `GET /api/novelas/list?page=` / `GET /api/novelas/search?q=` — catálogo e busca (via `/api/search` do site).
+- `GET /api/novelas/novela?slug=` — sinopse, temporadas e episódios.
+- `GET /api/novelas/stream?slug=&s=&e=&audio=dub|orig` — resolve o HLS e devolve a URL pronta.
+- `GET /api/novelas/media?t=` — proxy de reserva (playlist/segmento) no Render.
+
+`lib/novelasflix.js` faz a cadeia (tudo sem cookie, medido em 2026-12): página do episódio →
+iframe `novelascdn.link/serie/<serieId>/<s>/<e>` → `.episodeOption.active` (`data-contentid`) →
+`POST /api/options` (type 1 = dublado, 2 = legendado) → `POST /api/players` → `/video/<token>` →
+`https://<player-host>/player/index.php?data=<md5>` → HLS em
+`https://<player-host>/hls/<md5>/master.txt`. A variante vem em `/m3/<token>` e os segmentos em
+`https://venom|carnage.<hash>.xyz/.../seg-N-v1-a1.jpg`.
+
+Cuidados que já custaram tempo: o **host do player e os hosts dos segmentos giram** (nunca fixar);
+os segmentos **exigem Referer do player** (sem ele: 403), então o navegador não busca direto —
+quem entrega é o nó do AdFallback (`adshieldFallback.prepare({url, referer})`, 0 byte no Render);
+sem nó, a rota só devolve a reserva local quando `ALLOW_RENDER_VIDEO=1`, senão responde 503. E a
+`master.txt` responde **"security error"** se o `Accept` parecer navegação de página: o resolver manda
+`Accept: */*`. Episódio removido = página "Aviso" no player e playlist vazia → a API responde
+"Episódio indisponível no NovelasFlix" (mensagem neutra no front).
+
+Front em `public/novelas.js` (o resto do `index.html` só ganhou `<script src="/novelas.js">` e o
+switch do diálogo Site): grade de capas, busca com debounce, temporadas, episódios numerados e
+`<video>` com hls.js. Ao fechar o diálogo o hls é destruído. Texto do site entra por `textContent`.
+
 ## Cascata em paralelo (abrir o vídeo o mais rápido possível)
 
 `getFallbackStream` (`lib/fallbackCascade.js`) **não é mais em série**: as fontes leves partem juntas; as pesadas

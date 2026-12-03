@@ -58,6 +58,8 @@ const liveEpg = require('./lib/liveEpg');
 const { relayFetch, getRelayConfig } = require('./lib/relayFetch');
 const { edgeEnabled, canUseEdge, edgeReachable, edgeUrl } = require('./lib/edgeMedia');
 const adshieldFallback = require('./lib/adshieldFallback');
+const novelasflix = require('./lib/novelasflix');
+const novelasMedia = require('./lib/novelasMedia');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -1358,6 +1360,86 @@ app.post('/api/site/set', requireApiKey, requireStatsKey, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try { res.json(await site.set(req.body)); } catch (err) { res.status(400).json({ error: err.message || String(err) }); }
 });
+
+/* ------------------------------------------------------------------ */
+/* Novelas (fonte NovelasFlix) — pública quando o admin liga           */
+/* ------------------------------------------------------------------ */
+
+// A aba só aparece no menu se o admin ligou. O admin vê de qualquer jeito (para testar).
+function novelasPublicOn() {
+  const state = site.snapshot();
+  return Boolean(state && state.novelas && state.novelas.on);
+}
+
+function novelasAllowed(req) {
+  return novelasPublicOn() || statsKeyOK(req);
+}
+
+async function requireNovelas(req, res, next) {
+  // No primeiro acesso depois de acordar, o estado do site ainda pode estar carregando.
+  try { await site.ready(); } catch (err) { /* sem Supabase: segue a memória */ }
+  if (novelasAllowed(req)) return next();
+  return res.status(403).json({ error: 'A aba Novelas está desligada.' });
+}
+
+app.get('/api/novelas/config', requireApiKey, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try { await site.ready(); } catch (err) { /* sem Supabase: segue a memória */ }
+  res.json({ ok: true, enabled: novelasPublicOn(), admin: statsKeyOK(req) });
+});
+
+app.get('/api/novelas/list', requireApiKey, requireNovelas, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const out = await novelasflix.list(Number(req.query.page) || 1);
+    res.json({ ok: true, page: out.page, pages: out.pages, items: out.items, hasMore: out.items.length >= 28 });
+  } catch (err) { res.status(502).json({ error: 'Não consegui falar com o NovelasFlix agora.' }); }
+});
+
+app.get('/api/novelas/search', requireApiKey, requireNovelas, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const items = await novelasflix.search(String(req.query.q || ''));
+    res.json({ ok: true, items });
+  } catch (err) { res.status(502).json({ error: 'Não consegui falar com o NovelasFlix agora.' }); }
+});
+
+app.get('/api/novelas/novela', requireApiKey, requireNovelas, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const out = await novelasflix.novela(String(req.query.slug || ''));
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(err.status === 404 ? 404 : 502).json({ error: err.status === 404 ? 'Novela não encontrada.' : 'Não consegui abrir esta novela agora.' });
+  }
+});
+
+// Resolve o HLS do episódio: primeiro pelo nó do adproxy (0 byte no Render);
+// a reserva local só existe quando o vídeo pelo Render está liberado.
+app.get('/api/novelas/stream', requireApiKey, requireNovelas, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const slug = String(req.query.slug || '');
+  const season = Number(req.query.s || 1);
+  const episode = Number(req.query.e || 1);
+  const audio = String(req.query.audio || 'dub') === 'orig' ? 'orig' : 'dub';
+  try {
+    const info = await novelasflix.resolveEpisode(slug, season, episode, { audio });
+    const prepared = await adshieldFallback.prepare({ url: info.url, referer: info.referer, timeoutMs: 20000 }).catch(() => ({ ok: false }));
+    const base = { ok: true, mode: 'hls', title: info.title, poster: info.poster, audio: info.audio, audioType: info.audioType };
+    if (prepared.ok && prepared.url) return res.json({ ...base, url: prepared.url, via: 'node' });
+    if (!ALLOW_RENDER_VIDEO) {
+      return res.status(503).json({ error: 'Esta fonte não está disponível agora. Tente outro episódio.' });
+    }
+    const token = novelasMedia.register(info.url, info.referer);
+    res.json({ ...base, url: absoluteUrl(req, `/api/novelas/media?t=${encodeURIComponent(token)}`), via: 'render' });
+  } catch (err) {
+    const msg = /indispon/i.test(err.message) ? 'Episódio indisponível no NovelasFlix.' : 'Não consegui abrir este episódio agora.';
+    res.status(502).json({ error: msg });
+  }
+});
+
+// Playlist/segmento pelo Render (reserva). O token é a autorização; não é proxy aberto.
+app.get('/api/novelas/media', blockRenderVideo, (req, res) => novelasMedia.serve(req, res));
 
 /* ------------------------------------------------------------------ */
 /* Pix (teste de permissão por pagamento; só o administrador)           */

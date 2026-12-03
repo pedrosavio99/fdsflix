@@ -139,6 +139,13 @@ vídeo não passa pelo Render: HTTPS com CORS toca direto; o resto vai pela Verc
 (sem anúncios). Como funciona, variáveis e limites: [docs/TV-AO-VIVO.md](docs/TV-AO-VIVO.md). **Reimplante cada Vercel do
 pool** para ativar as rotas `/live/hls` e `/live/np`.
 
+## Novelas (aba no menu, ligada pelo admin)
+
+Catálogo de novelas com busca, temporadas e episódios em uma aba própria. Vem **desligada** para os
+visitantes: ligue em **Site → "Aba Novelas"**. O vídeo é entregue pelo nó do AdFallback (0 byte no Render);
+sem nó configurado, a aba só toca com `ALLOW_RENDER_VIDEO=1`. A cadeia de resolução (e o que muda de tempos
+em tempos no site de origem) está em `AGENTS.md`, seção "Novelas".
+
 ## Como rodar
 
 ```bash
@@ -277,6 +284,8 @@ transcodificação quando necessário.
 server.js              Express: rotas, montagem das respostas
 lib/fallbackCascade.js Cascata de fallback multi-fonte (CinePro, CineWinx, Consumet, VidLink, Vidsrc, etc.)
 lib/adshieldFallback.js AdFallback: rodízio de nós que entregam a mídia quando tudo mais falha
+lib/novelasflix.js     Catálogo de novelas + resolução do HLS (aba Novelas)
+lib/novelasMedia.js    Proxy de reserva da mídia das novelas (playlist/segmento)
 lib/streamExtractor.js Token cifrado + extração de qualidades e legendas
 lib/proxy.js           Proxy de vídeo com Range e renovação da assinatura
 lib/transcoder.js      Sessões HLS do ffmpeg (HEVC -> H.264) com limpeza automática
@@ -285,6 +294,7 @@ adproxy/                Proxy AdShield (serviço separado; ver adproxy/README.md
 extension/              Extensão Chrome/Edge: vídeo direto no navegador + adblock
 lib/registry.js        Tokens opacos para proxy e legendas
 public/index.html      Interface (busca, catálogo e player)
+public/novelas.js      Aba Novelas (grade, busca, episódios e player)
 public/vendor/         hls.js local
 public/config.js       URL do backend (gerado por scripts/write-config.js na Vercel)
 scripts/write-config.js Gera o config.js a partir de API_BASE_URL
