@@ -427,11 +427,19 @@ iframe `novelascdn.link/serie/<serieId>/<s>/<e>` → `.episodeOption.active` (`d
 `https://venom|carnage.<hash>.xyz/.../seg-N-v1-a1.jpg`.
 
 Cuidados que já custaram tempo: o **host do player e os hosts dos segmentos giram** (nunca fixar);
-os segmentos **exigem Referer do player** (sem ele: 403), então o navegador não busca direto —
-quem entrega é o nó do AdFallback (`adshieldFallback.prepare({url, referer})`, 0 byte no Render);
-sem nó, a reserva local do Render só é usada por `ALLOW_RENDER_VIDEO=1` **ou pelo admin** (é a banda
-dele; o token de mídia carrega essa decisão em `novelasMedia.register(..., {renderOk})`) e o visitante
-recebe um 503 neutro. A `master.txt` responde **"security error"** se o `Accept` parecer navegação:
+os segmentos **exigem Referer do player** (sem ele: 403), então o navegador não busca direto.
+
+**Entrega em três níveis** (`/api/novelas/stream`), nesta ordem:
+
+1. **Borda** (`lib/novelasEdge.js`) — o caminho normal, **0 byte no Render e sem depender de nó**:
+   o Render busca a master e a melhor variante, reescreve cada segmento para
+   `<VIDEO_RELAY_URL>/m/<token>` (HMAC do `lib/edgeMedia.js`, com `Referer` do player no token) e
+   serve essa playlist em `/api/novelas/playlist?t=…` (só texto, ~KB). O Worker busca os segmentos
+   direto no CDN e responde com CORS (`Access-Control-Allow-Origin: *`) — testado: `206 video/MP2T`.
+   Custo: ~200-400 requisições ao Worker por episódio (o plano free tem 100k/dia).
+2. **Nó do AdFallback** só se for build novo (`MEDIA_PROXY`), com `checkPlaylist` + trava de mixed content.
+3. **Render** (`novelasMedia`), só com `ALLOW_RENDER_VIDEO=1` **ou** para o admin (o token carrega
+   `renderOk`); visitante sem 1 e 2 recebe 503 neutro. A `master.txt` responde **"security error"** se o `Accept` parecer navegação:
 o resolver manda `Accept: */*`. Episódio removido = página "Aviso" no player e playlist vazia → a API
 responde 404 "Episódio indisponível".
 
@@ -442,6 +450,12 @@ não por conta. Três defesas: (1) o master resolvido fica **6 h** em cache (a U
 429/403, a MESMA chamada é repetida pelo **relay** (`lib/relayFetch.js`, `VIDEO_RELAY_URL`) — outro IP, e
 testamos que a mídia resolvida por lá toca normalmente no navegador (não é presa ao IP). Se o relay também
 falhar, a fonte pausa 5 min e a API responde 429 com `retryAfter`.
+
+**Nó antigo não serve para player (o `manifestLoadError` que apareceu):** nós sem `MEDIA_PROXY` não têm
+`/_adshield/media/prepare`; o AdFallback cai no compat `/_adshield/r/<token>`, que **não manda CORS** — o
+servidor busca, o `checkPlaylist` passa (fetch do Node ignora CORS) e o navegador bloqueia. Por isso a aba
+chama `prepare({ allowCompat: false })` e a **borda é tentada antes**: o dono não consegue subir nós novos,
+então a entrega normal é a borda; nó antigo nunca é usado para vídeo.
 
 **Entrega com conferência:** antes de devolver a URL do nó, o servidor confere a playlist
 (`novelasflix.checkPlaylist`): se o nó estiver de pé mas devolver erro/challenge para aquela mídia, cai

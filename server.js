@@ -60,6 +60,7 @@ const { edgeEnabled, canUseEdge, edgeReachable, edgeUrl } = require('./lib/edgeM
 const adshieldFallback = require('./lib/adshieldFallback');
 const novelasflix = require('./lib/novelasflix');
 const novelasMedia = require('./lib/novelasMedia');
+const novelasEdge = require('./lib/novelasEdge');
 const novelasLog = require('./lib/novelasLog');
 
 const app = express();
@@ -1436,11 +1437,34 @@ app.get('/api/novelas/stream', requireApiKey, requireNovelas, async (req, res) =
   if (nocache) novelasflix.dropCache(slug, season, episode, audio);
   try {
     const info = await novelasflix.resolveEpisode(slug, season, episode, { audio });
-    const prepared = await adshieldFallback.prepare({ url: info.url, referer: info.referer, timeoutMs: 20000 }).catch(() => ({ ok: false }));
     const base = {
       ok: true, mode: 'hls', title: info.title, poster: info.poster,
       audio: info.audio, audioType: info.audioType, audios: info.audios || []
     };
+
+    // 1º: BORDA (Cloudflare Worker). 0 byte no Render e não depende de nó do AdFallback.
+    // O Render só monta a playlist (~KB); os segmentos saem direto do Worker, com CORS.
+    if (edgeEnabled() && canUseEdge(info.url)) {
+      const edge = await novelasEdge.create(info.url, info.referer).catch((err) => ({ ok: false, error: err.message }));
+      if (edge.ok) {
+        novelasLog.info('entrega', `${slug} ${season}x${episode} · borda (${edge.segments} segmentos)`);
+        return res.json({
+          ...base,
+          url: absoluteUrl(req, `/api/novelas/playlist?t=${encodeURIComponent(edge.id)}`),
+          via: 'edge'
+        });
+      }
+      novelasLog.warn('entrega', `${slug} ${season}x${episode} · borda falhou (${edge.error})`);
+    }
+
+    // 2º: nó do AdFallback SÓ de build novo (MEDIA_PROXY). Nó antigo usa /_adshield/r/, sem CORS.
+    const prepared = await adshieldFallback.prepare({ url: info.url, referer: info.referer, timeoutMs: 20000, allowCompat: false })
+      .catch(() => ({ ok: false }));
+    let nodeHint = '';
+    if (!prepared.ok && adshieldFallback.isEnabled()) {
+      nodeHint = 'A borda não conseguiu montar a playlist e o nó do AdFallback é antigo (sem MEDIA_PROXY). O vídeo saiu pelo Render; detalhes na aba Logs.';
+      novelasLog.warn('entrega', `${slug} ${season}x${episode} · nó sem MEDIA_PROXY · ${String(prepared.error || '').slice(0, 120)}`);
+    }
     if (prepared.ok && prepared.url) {
       // Página https + nó http = o navegador bloqueia (mixed content) e o hls.js dá manifestLoadError.
       const pageHttps = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim() === 'https';
@@ -1463,12 +1487,12 @@ app.get('/api/novelas/stream', requireApiKey, requireNovelas, async (req, res) =
     if (ALLOW_RENDER_VIDEO || admin) {
       const token = novelasMedia.register(info.url, info.referer, { renderOk: true });
       novelasLog.warn('entrega', `${slug} ${season}x${episode} · saindo pelo Render${admin ? ' (admin)' : ''}`);
-      return res.json({ ...base, url: absoluteUrl(req, `/api/novelas/media?t=${encodeURIComponent(token)}`), via: 'render' });
+      return res.json({ ...base, url: absoluteUrl(req, `/api/novelas/media?t=${encodeURIComponent(token)}`), via: 'render', warning: admin ? nodeHint || undefined : undefined });
     }
     novelasLog.warn('entrega', `${slug} ${season}x${episode} · sem nó do AdFallback e Render bloqueado`);
     return res.status(503).json({
       error: 'Não foi possível abrir este episódio agora. Tente outro.',
-      reason: admin ? 'Sem nó do AdFallback (MEDIA_PROXY) no ar e ALLOW_RENDER_VIDEO desligado.' : undefined
+      reason: admin ? (nodeHint || 'Sem nó do AdFallback (MEDIA_PROXY) no ar e ALLOW_RENDER_VIDEO desligado.') : undefined
     });
   } catch (err) {
     const code = err && err.code;
@@ -1520,6 +1544,16 @@ app.post('/api/novelas/report', requireApiKey, requireNovelas, (req, res) => {
   const message = String(body.message || '').slice(0, 200);
   novelasLog.warn('navegador', `${slug} ${season}x${episode} · ${stage}${body.via ? ' · via ' + String(body.via).slice(0, 12) : ''} · ${message}`);
   res.json({ ok: true });
+});
+
+// Playlist pequena montada pela borda (só texto; os segmentos vão direto para o Worker).
+app.get('/api/novelas/playlist', (req, res) => {
+  const entry = novelasEdge.resolve(req.query.t);
+  if (!entry) return res.status(404).json({ error: 'Sessão de vídeo expirada. Recarregue o episódio.' });
+  res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(entry.text);
 });
 
 // Playlist/segmento pelo Render (reserva). O token é a autorização; não é proxy aberto.

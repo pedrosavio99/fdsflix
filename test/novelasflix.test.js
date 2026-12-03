@@ -74,3 +74,35 @@ test('novelas: erro de fonte carrega código e mensagem', () => {
   assert.equal(err.code, 'RATE_LIMIT');
   assert.equal(err.name, 'SourceError');
 });
+
+test('novelas: borda assina segmentos e escolhe a melhor variante', () => {
+  process.env.VIDEO_RELAY_URL = 'https://relay.test';
+  process.env.VIDEO_RELAY_KEY = 'chave-teste';
+  delete process.env.MEDIA_RELAY_URL;
+  const novelasEdge = require('../lib/novelasEdge');
+
+  const master = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360',
+    'low/index.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080',
+    'https://player.exemplo/m3/abc'
+  ].join('\n');
+  assert.equal(novelasEdge.pickVariant(master, 'https://player.exemplo/hls/1/master.txt'), 'https://player.exemplo/m3/abc');
+
+  const media = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
+    '#EXTINF:8.000,',
+    'seg-1-v1-a1.jpg'
+  ].join('\n');
+  const out = novelasEdge.rewrite(media, 'https://venom.exemplo/cdn/index.json', 'https://player.exemplo/');
+  assert.equal(out.segments, 1);
+  assert.match(out.text, /URI="https:\/\/relay\.test\/m\//);
+  const lines = out.text.split('\n');
+  assert.match(lines[lines.length - 1], /^https:\/\/relay\.test\/m\//);
+
+  delete process.env.VIDEO_RELAY_URL;
+  delete process.env.VIDEO_RELAY_KEY;
+});

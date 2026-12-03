@@ -631,6 +631,7 @@
       try { state.lastUrlHost = new URL(out.url).host; } catch (e) { state.lastUrlHost = ''; }
       paintAudios();
       if (captionEl) captionEl.textContent = (out.title ? out.title + ' · ' : '') + (out.audio || '');
+      if (out.warning) setNote(out.warning, 'err');
       attach(out.url);
     }).catch(function (err) {
       showError(err.message, isAdmin() && err.reason ? 'Detalhe (admin): ' + err.reason : '', function () { play(episode, { retry: true }); });

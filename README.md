@@ -143,8 +143,9 @@ pool** para ativar as rotas `/live/hls` e `/live/np`.
 
 Catálogo de novelas com busca, temporadas e episódios em uma aba própria. O interruptor **Pública** fica no
 cabeçalho do próprio painel (e também em **Site → "Aba Novelas"**): com ele desligado, só o admin vê a aba.
-O vídeo é entregue pelo nó do AdFallback (0 byte no Render); sem nó, o admin ainda toca pelo Render e o
-visitante recebe um aviso neutro. Como a origem limita pedidos por IP (429), o servidor guarda o vídeo
+O vídeo é entregue pela **borda Cloudflare** (o mesmo Worker do relay): o Render só monta a playlist
+(~KB) e os segmentos saem direto do Worker, com CORS — **0 byte no Render e sem nó do AdFallback**.
+Sem borda, o admin ainda toca pelo Render e o visitante recebe um aviso neutro. Como a origem limita pedidos por IP (429), o servidor guarda o vídeo
 resolvido por 6 h, junta pedidos iguais e repete a chamada pelo relay quando precisa. As abas **Catálogo / Logs** no topo (admin)
 mostram o passo a passo da resolução, com ponto vermelho quando algo falha. Detalhes em `AGENTS.md`,
 seção "Novelas".
@@ -289,6 +290,7 @@ lib/fallbackCascade.js Cascata de fallback multi-fonte (CinePro, CineWinx, Consu
 lib/adshieldFallback.js AdFallback: rodízio de nós que entregam a mídia quando tudo mais falha
 lib/novelasflix.js     Catálogo de novelas + resolução do HLS (aba Novelas)
 lib/novelasMedia.js    Proxy de reserva da mídia das novelas (playlist/segmento)
+lib/novelasEdge.js     Entrega das novelas pela borda Cloudflare (playlist + segmentos com CORS)
 lib/streamExtractor.js Token cifrado + extração de qualidades e legendas
 lib/proxy.js           Proxy de vídeo com Range e renovação da assinatura
 lib/transcoder.js      Sessões HLS do ffmpeg (HEVC -> H.264) com limpeza automática
