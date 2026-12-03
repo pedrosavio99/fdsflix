@@ -60,6 +60,7 @@ const { edgeEnabled, canUseEdge, edgeReachable, edgeUrl } = require('./lib/edgeM
 const adshieldFallback = require('./lib/adshieldFallback');
 const novelasflix = require('./lib/novelasflix');
 const novelasMedia = require('./lib/novelasMedia');
+const novelasLog = require('./lib/novelasLog');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -1385,7 +1386,14 @@ async function requireNovelas(req, res, next) {
 app.get('/api/novelas/config', requireApiKey, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try { await site.ready(); } catch (err) { /* sem Supabase: segue a memória */ }
-  res.json({ ok: true, enabled: novelasPublicOn(), admin: statsKeyOK(req) });
+  res.json({
+    ok: true,
+    enabled: novelasPublicOn(),
+    admin: statsKeyOK(req),
+    // Só o admin precisa saber: sem nó, os visitantes não conseguem tocar (o admin ainda toca pelo Render).
+    node: adshieldFallback.isEnabled(),
+    renderAllowed: ALLOW_RENDER_VIDEO
+  });
 });
 
 app.get('/api/novelas/list', requireApiKey, requireNovelas, async (req, res) => {
@@ -1393,7 +1401,7 @@ app.get('/api/novelas/list', requireApiKey, requireNovelas, async (req, res) => 
   try {
     const out = await novelasflix.list(Number(req.query.page) || 1);
     res.json({ ok: true, page: out.page, pages: out.pages, items: out.items, hasMore: out.items.length >= 28 });
-  } catch (err) { res.status(502).json({ error: 'Não consegui falar com o NovelasFlix agora.' }); }
+  } catch (err) { novelasLog.err('catálogo', err.message); res.status(502).json({ error: 'Não consegui falar com o NovelasFlix agora.' }); }
 });
 
 app.get('/api/novelas/search', requireApiKey, requireNovelas, async (req, res) => {
@@ -1401,7 +1409,7 @@ app.get('/api/novelas/search', requireApiKey, requireNovelas, async (req, res) =
   try {
     const items = await novelasflix.search(String(req.query.q || ''));
     res.json({ ok: true, items });
-  } catch (err) { res.status(502).json({ error: 'Não consegui falar com o NovelasFlix agora.' }); }
+  } catch (err) { novelasLog.err('busca', err.message); res.status(502).json({ error: 'Não consegui falar com o NovelasFlix agora.' }); }
 });
 
 app.get('/api/novelas/novela', requireApiKey, requireNovelas, async (req, res) => {
@@ -1410,7 +1418,8 @@ app.get('/api/novelas/novela', requireApiKey, requireNovelas, async (req, res) =
     const out = await novelasflix.novela(String(req.query.slug || ''));
     res.json({ ok: true, ...out });
   } catch (err) {
-    res.status(err.status === 404 ? 404 : 502).json({ error: err.status === 404 ? 'Novela não encontrada.' : 'Não consegui abrir esta novela agora.' });
+    novelasLog.err('novela', err.message);
+    res.status(err.code === 'NOT_FOUND' ? 404 : 502).json({ error: err.code === 'NOT_FOUND' ? 'Novela não encontrada.' : 'Não consegui abrir esta novela agora.' });
   }
 });
 
@@ -1422,24 +1431,84 @@ app.get('/api/novelas/stream', requireApiKey, requireNovelas, async (req, res) =
   const season = Number(req.query.s || 1);
   const episode = Number(req.query.e || 1);
   const audio = String(req.query.audio || 'dub') === 'orig' ? 'orig' : 'dub';
+  const admin = statsKeyOK(req);
   try {
     const info = await novelasflix.resolveEpisode(slug, season, episode, { audio });
     const prepared = await adshieldFallback.prepare({ url: info.url, referer: info.referer, timeoutMs: 20000 }).catch(() => ({ ok: false }));
-    const base = { ok: true, mode: 'hls', title: info.title, poster: info.poster, audio: info.audio, audioType: info.audioType };
-    if (prepared.ok && prepared.url) return res.json({ ...base, url: prepared.url, via: 'node' });
-    if (!ALLOW_RENDER_VIDEO) {
-      return res.status(503).json({ error: 'Esta fonte não está disponível agora. Tente outro episódio.' });
+    const base = {
+      ok: true, mode: 'hls', title: info.title, poster: info.poster,
+      audio: info.audio, audioType: info.audioType, audios: info.audios || []
+    };
+    if (prepared.ok && prepared.url) {
+      novelasLog.info('entrega', `${slug} ${season}x${episode} · nó ${prepared.host || 'adfallback'}`);
+      return res.json({ ...base, url: prepared.url, via: 'node' });
     }
-    const token = novelasMedia.register(info.url, info.referer);
-    res.json({ ...base, url: absoluteUrl(req, `/api/novelas/media?t=${encodeURIComponent(token)}`), via: 'render' });
+    // Sem nó: o Render só pode entrar com ALLOW_RENDER_VIDEO=1. Para o admin, é permitido
+    // (é a banda dele, e assim ele testa antes de existir nó) — o token carrega essa decisão.
+    if (ALLOW_RENDER_VIDEO || admin) {
+      const token = novelasMedia.register(info.url, info.referer, { renderOk: true });
+      novelasLog.warn('entrega', `${slug} ${season}x${episode} · sem nó, saindo pelo Render${admin ? ' (admin)' : ''}`);
+      return res.json({ ...base, url: absoluteUrl(req, `/api/novelas/media?t=${encodeURIComponent(token)}`), via: 'render' });
+    }
+    novelasLog.warn('entrega', `${slug} ${season}x${episode} · sem nó do AdFallback e Render bloqueado`);
+    return res.status(503).json({
+      error: 'Não foi possível abrir este episódio agora. Tente outro.',
+      reason: admin ? 'Sem nó do AdFallback (MEDIA_PROXY) no ar e ALLOW_RENDER_VIDEO desligado.' : undefined
+    });
   } catch (err) {
-    const msg = /indispon/i.test(err.message) ? 'Episódio indisponível no NovelasFlix.' : 'Não consegui abrir este episódio agora.';
-    res.status(502).json({ error: msg });
+    const code = err && err.code;
+    if (code === 'RATE_LIMIT') {
+      const sec = novelasflix.rateLimitState().seconds;
+      return res.status(429).json({
+        error: 'O site de origem pediu uma pausa. Tente de novo em instantes.',
+        reason: admin ? `Limite do NovelasFlix (429). Libera em ~${sec}s.` : undefined,
+        retryAfter: sec
+      });
+    }
+    if (code === 'NOT_FOUND' || code === 'UNAVAILABLE') {
+      return res.status(404).json({ error: 'Episódio indisponível.' });
+    }
+    if (code === 'CHANGED') {
+      return res.status(502).json({ error: 'Não foi possível abrir este episódio agora.', reason: admin ? 'O site de origem mudou o player (host não reconhecido).' : undefined });
+    }
+    return res.status(502).json({ error: 'Não consegui abrir este episódio agora.', reason: admin ? err.message : undefined });
   }
 });
 
+// Logs do painel (só administrador): o que aconteceu em cada tentativa.
+app.get('/api/admin/novelas/log', requireApiKey, requireStatsKey, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, items: novelasLog.list(Number(req.query.limit) || 150), now: Date.now(), rateLimit: novelasflix.rateLimitState() });
+});
+
+app.post('/api/admin/novelas/log/clear', requireApiKey, requireStatsKey, (req, res) => {
+  novelasLog.clear();
+  res.json({ ok: true });
+});
+
+// O navegador conta o que só ele sabe (erro do player, vídeo que não começou).
+const novelasReportHits = new Map();
+app.post('/api/novelas/report', requireApiKey, requireNovelas, (req, res) => {
+  const ip = visitors.clientIp(req);
+  const now = Date.now();
+  const hit = novelasReportHits.get(ip) || { n: 0, reset: now + 60 * 60 * 1000 };
+  if (hit.reset < now) { hit.n = 0; hit.reset = now + 60 * 60 * 1000; }
+  hit.n += 1;
+  novelasReportHits.set(ip, hit);
+  if (hit.n > 60) return res.status(429).json({ error: 'Muitos relatos seguidos.' });
+
+  const body = req.body || {};
+  const slug = String(body.slug || '').slice(0, 120);
+  const season = Number(body.s || 0);
+  const episode = Number(body.e || 0);
+  const stage = String(body.stage || 'player').slice(0, 20);
+  const message = String(body.message || '').slice(0, 200);
+  novelasLog.warn('navegador', `${slug} ${season}x${episode} · ${stage} · ${message}`);
+  res.json({ ok: true });
+});
+
 // Playlist/segmento pelo Render (reserva). O token é a autorização; não é proxy aberto.
-app.get('/api/novelas/media', blockRenderVideo, (req, res) => novelasMedia.serve(req, res));
+app.get('/api/novelas/media', (req, res) => novelasMedia.serve(req, res));
 
 /* ------------------------------------------------------------------ */
 /* Pix (teste de permissão por pagamento; só o administrador)           */

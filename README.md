@@ -141,10 +141,12 @@ pool** para ativar as rotas `/live/hls` e `/live/np`.
 
 ## Novelas (aba no menu, ligada pelo admin)
 
-Catálogo de novelas com busca, temporadas e episódios em uma aba própria. Vem **desligada** para os
-visitantes: ligue em **Site → "Aba Novelas"**. O vídeo é entregue pelo nó do AdFallback (0 byte no Render);
-sem nó configurado, a aba só toca com `ALLOW_RENDER_VIDEO=1`. A cadeia de resolução (e o que muda de tempos
-em tempos no site de origem) está em `AGENTS.md`, seção "Novelas".
+Catálogo de novelas com busca, temporadas e episódios em uma aba própria. O interruptor **Pública** fica no
+cabeçalho do próprio painel (e também em **Site → "Aba Novelas"**): com ele desligado, só o admin vê a aba.
+O vídeo é entregue pelo nó do AdFallback (0 byte no Render); sem nó, o admin ainda toca pelo Render e o
+visitante recebe um aviso neutro. Como a origem limita pedidos por IP (429), o servidor guarda o vídeo
+resolvido por 6 h, junta pedidos iguais e repete a chamada pelo relay quando precisa. Os logs passo a passo
+ficam em "Logs da aba Novelas" (admin). Detalhes em `AGENTS.md`, seção "Novelas".
 
 ## Como rodar
 

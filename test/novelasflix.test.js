@@ -53,3 +53,24 @@ test('site: a aba Novelas só liga com true (e o padrão é desligada)', () => {
   assert.equal(site.normalize({ novelas: { on: true } }, 1).novelas.on, true);
   assert.equal(site.normalize({ novelas: { on: true } }, 1).maintenance.on, false, 'não mexe nos outros switches');
 });
+
+test('novelas: logs guardam os últimos eventos e limpam', () => {
+  const log = require('../lib/novelasLog');
+  log.clear();
+  log.info('passo', 'primeiro');
+  log.err('passo', 'segundo');
+  const items = log.list(10);
+  assert.equal(items.length, 2);
+  assert.equal(items[1].level, 'err');
+  assert.equal(items[1].message, 'segundo');
+  for (let i = 0; i < log.MAX + 20; i++) log.info('x', 'linha ' + i);
+  assert.equal(log.list(1000).length, log.MAX, 'não cresce sem limite');
+  log.clear();
+  assert.equal(log.count(), 0);
+});
+
+test('novelas: erro de fonte carrega código e mensagem', () => {
+  const err = new novelasflix.SourceError('pausa', 'RATE_LIMIT');
+  assert.equal(err.code, 'RATE_LIMIT');
+  assert.equal(err.name, 'SourceError');
+});

@@ -429,14 +429,31 @@ iframe `novelascdn.link/serie/<serieId>/<s>/<e>` → `.episodeOption.active` (`d
 Cuidados que já custaram tempo: o **host do player e os hosts dos segmentos giram** (nunca fixar);
 os segmentos **exigem Referer do player** (sem ele: 403), então o navegador não busca direto —
 quem entrega é o nó do AdFallback (`adshieldFallback.prepare({url, referer})`, 0 byte no Render);
-sem nó, a rota só devolve a reserva local quando `ALLOW_RENDER_VIDEO=1`, senão responde 503. E a
-`master.txt` responde **"security error"** se o `Accept` parecer navegação de página: o resolver manda
-`Accept: */*`. Episódio removido = página "Aviso" no player e playlist vazia → a API responde
-"Episódio indisponível no NovelasFlix" (mensagem neutra no front).
+sem nó, a reserva local do Render só é usada por `ALLOW_RENDER_VIDEO=1` **ou pelo admin** (é a banda
+dele; o token de mídia carrega essa decisão em `novelasMedia.register(..., {renderOk})`) e o visitante
+recebe um 503 neutro. A `master.txt` responde **"security error"** se o `Accept` parecer navegação:
+o resolver manda `Accept: */*`. Episódio removido = página "Aviso" no player e playlist vazia → a API
+responde 404 "Episódio indisponível".
 
-Front em `public/novelas.js` (o resto do `index.html` só ganhou `<script src="/novelas.js">` e o
-switch do diálogo Site): grade de capas, busca com debounce, temporadas, episódios numerados e
-`<video>` com hls.js. Ao fechar o diálogo o hls é destruído. Texto do site entra por `textContent`.
+**O 429 do NovelasFlix é o problema nº 1** (e era o motivo de "não toca"): `POST /api/players` devolve
+`{"message":"Limite atingido"}` quando o IP pede muitos episódios em pouco tempo — e o limite é **por IP**,
+não por conta. Três defesas: (1) o master resolvido fica **6 h** em cache (a URL de mídia continua válida);
+(2) resoluções do mesmo episódio são juntadas e há pausa mínima de 1,5 s entre resoluções; (3) ao levar
+429/403, a MESMA chamada é repetida pelo **relay** (`lib/relayFetch.js`, `VIDEO_RELAY_URL`) — outro IP, e
+testamos que a mídia resolvida por lá toca normalmente no navegador (não é presa ao IP). Se o relay também
+falhar, a fonte pausa 5 min e a API responde 429 com `retryAfter`.
+
+**Logs (admin):** `lib/novelasLog.js` guarda os últimos 400 eventos em memória (passo, tempo, relay, nó,
+erros, relatos do navegador). `GET /api/admin/novelas/log` / `POST /api/admin/novelas/log/clear` exigem a
+senha; `POST /api/novelas/report` recebe o que só o navegador sabe (erro do player, vídeo que não começou),
+com teto de 60/hora por IP. No painel, o `<details class="diag">` "Logs da aba Novelas" atualiza a cada 5 s.
+
+Front em `public/novelas.js` (o `index.html` só ganhou `<script src="/novelas.js">`): grade com
+esqueletos de carregamento, busca com debounce, hero com sinopse, temporadas, episódios numerados e
+player 16:9 com hls.js, além de "Tentar de novo" no erro. **O interruptor público fica no cabeçalho do
+próprio painel** ("Pública", com subtítulo "Só admin · aba escondida dos visitantes" e um banner
+"Tornar pública" quando está desligada) — e continua em Site → "Aba Novelas". Ao fechar o diálogo o hls
+é destruído. Texto do site entra sempre por `textContent`.
 
 ## Cascata em paralelo (abrir o vídeo o mais rápido possível)
 
