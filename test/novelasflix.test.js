@@ -106,3 +106,31 @@ test('novelas: borda assina segmentos e escolhe a melhor variante', () => {
   delete process.env.VIDEO_RELAY_URL;
   delete process.env.VIDEO_RELAY_KEY;
 });
+
+test('dublados: slugs do RedeCanais e leitura da página do filme', () => {
+  const d = require('../lib/dublados');
+  const slugs = d.slugVariants(['O Rei Leão'], 1994);
+  assert.ok(slugs.includes('o-rei-leao'), slugs.join(','));
+  assert.ok(slugs.includes('rei-leao'), 'sem artigo');
+  assert.ok(slugs.includes('o-rei-leao-1994'), 'com ano');
+
+  const info = d.parseFilmPage('<html><head><title>Assistir Megamente (2010) - RedeCanais .in</title></head>' +
+    '<body><div data-post="8470"><span data-nume="1"></span><span data-nume="2"></span></div></body></html>');
+  assert.equal(info.post, '8470');
+  assert.equal(info.year, 2010);
+  assert.deepEqual(info.numes, ['1', '2']);
+  assert.match(info.title, /Megamente/);
+
+  const withLabels = d.parseFilmPage('<div data-post="1"><span data-nume="1"></span></div>' +
+    '<li id="player-option-1"><span class="title">▶️ Servidor BR 1 [Mais Completo]</span></li>' +
+    '<li id="player-option-6"><span class="title">▶️ Servidor EUA (CC para Legendas)</span></li>');
+  assert.equal(withLabels.labels['1'], 'Servidor BR 1 [Mais Completo]');
+  assert.match(withLabels.labels['6'], /EUA/);
+});
+
+test('site: a aba Dublados só liga com true', () => {
+  const site = require('../lib/siteStatus');
+  assert.equal(site.normalize({}, 1).dublados.on, false);
+  assert.equal(site.normalize({ dublados: { on: true } }, 1).dublados.on, true);
+  assert.equal(site.normalize({ dublados: { on: 'true' } }, 1).dublados.on, false, 'só boolean true');
+});

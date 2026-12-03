@@ -150,6 +150,14 @@ resolvido por 6 h, junta pedidos iguais e repete a chamada pelo relay quando pre
 mostram o passo a passo da resolução, com ponto vermelho quando algo falha. Detalhes em `AGENTS.md`,
 seção "Novelas".
 
+## Dublados (aba em teste, ligada pelo admin)
+
+Aba **Dublados** com os populares do TMDB (busque por nome ou **cole o link** de um filme do RedeCanais); ao abrir, o servidor procura
+(slug + API do Dooplay) e lista os 6 servidores, com o `vidsrc.sh` marcado como dublado. Hoje os
+players tocam no **iframe do site de origem** — os seis bloqueiam extração (Turnstile, auth, token
+preso ao IP e proxy HLS devolvendo HTML). Fica **desligada** para os visitantes até você ligar em
+**Site → "Aba Dublados"**. Detalhes e o porquê de cada bloqueio: `AGENTS.md`, seção "Dublados".
+
 ## Como rodar
 
 ```bash

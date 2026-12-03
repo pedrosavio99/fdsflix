@@ -479,6 +479,34 @@ aparece inteiro, sem rolar. Erro mostra "Tentar de novo"; fecha o diálogo e o h
 "Tornar pública" na grade quando está desligada) — e continua em Site → "Aba Novelas". Texto do site entra
 sempre por `textContent`.
 
+## Dublados (RedeCanais) — aba em teste, admin liga no switch
+
+Aba **Dublados** (filmes dublados) no menu, desligada para os visitantes até o admin ligar em
+**Site → "Aba Dublados"** (`siteStatus.dublados.on`, junto de manutenção/URL/Novelas); o admin vê mesmo
+desligada. Código: `lib/dublados.js` (resolução), `lib/tmdbLite.js` (catálogo/alt titles),
+`public/dublados.js` (aba) e as rotas `/api/dublados/*` no `server.js`.
+
+- **Catálogo**: populares do TMDB em pt-BR (`/api/dublados/list`). A grade do RedeCanais é montada por JS
+  e a busca `/search/` responde **403 até pelo relay** — não dá para listar o site.
+- **Resolução** (`/api/dublados/servers?id&title&year`): variações de slug a partir do título pt-BR/original
+  (`/alternative_titles` do TMDB) → `GET /filme/<slug>/` (responde 200 até de datacenter) → `data-post` +
+  `data-nume` → API do tema Dooplay `/wp-json/dooplayer/v1/<post>/movie/<n>` (250 ms entre chamadas, cache
+  de 10 min) → 6 `embed_url`, todos por id do TMDB; o 6º é `vidsrc.sh/embed/movie/<id>?ds_lang=pob,pt,en`
+  (dublado).
+- **Por que embed e não extração**: os seis players bloqueiam extração server-side — SuperFlix
+  (`superflixapi.boats`) responde Turnstile; `mgeb.lat|space` entrega um HLS cujo proxy `hls.php`
+  devolve **HTML no lugar da playlist** (token decodifica para página); `myembed.biz` não tem player;
+  `embedplay.vip` redireciona para `/auth/`; `fembed1.lol` é só o hub; `vidsrc.sh` usa token **preso ao
+  IP** + ChaCha20 (mesmo caso do Vidsrc documentado acima). Enquanto isso, a aba toca o **iframe do
+  player** (como o painel "Outras fontes") — é a única forma que funciona hoje. Para extrair de verdade
+  seria preciso o relay residencial (`EXTRACT_RELAY_URL`/`MEDIA_RELAY_URL` + `cloudflared`).
+- **UI**: busca por nome (TMDB) **ou link do RedeCanais colado** (`?url=` na rota usa o slug do link, mas
+  busca na `REDECANAIS_BASE` — os espelhos mudam) + grade de pôsteres, detalhe com sinopse e os 6 servidores com **os nomes do
+  próprio site** ("Servidor BR 1 [Mais Completo]" … "Servidor EUA (CC para Legendas)"; `dub` vem do rótulo,
+  não do `ds_lang`), player 16:9 e um botão **Logs** (admin) que lê `/api/admin/novelas/log` — os passos
+  desta aba entram com prefixo `[dub]`. O BR 1 abre o Turnstile do SuperFlix dentro do iframe; vale testar
+  os outros servidores.
+
 ## Cascata em paralelo (abrir o vídeo o mais rápido possível)
 
 `getFallbackStream` (`lib/fallbackCascade.js`) **não é mais em série**: as fontes leves partem juntas; as pesadas

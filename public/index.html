@@ -1105,6 +1105,12 @@
         <p>Mostra a aba <b>Novelas</b> no menu (catálogo e episódios). Os visitantes só veem o player; a fonte fica escondida. Você vê a aba mesmo desligada, para testar. O vídeo depende do nó do AdFallback (MEDIA_PROXY) no ar.</p>
       </div>
 
+      <div class="cfg-card">
+        <label class="sw"><input type="checkbox" id="siteDublados"><span class="sw-track"><i></i></span>
+          <span class="sw-ico" aria-hidden="true"><b>🎬</b></span><span class="sw-lbl">Aba Dublados</span></label>
+        <p>Mostra a aba <b>Dublados</b> no menu (filmes dublados do RedeCanais, em teste). Os players são embeds do site de origem; você vê a aba mesmo desligada.</p>
+      </div>
+
       <div class="cfg-row"><button id="siteApply" type="button">Aplicar</button></div>
       <p id="sitePersist"></p>
       <p id="siteNote" class="pix-note" role="status"></p>
@@ -1807,6 +1813,7 @@ SUPABASE_SECRET_KEY=sb_secret_...</pre>
 <script src="/site.js"></script>
 <script src="/tokyo.js"></script>
 <script src="/novelas.js"></script>
+<script src="/dublados.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/webtorrent@2.5.0/webtorrent.min.js" defer></script>
 <script src="/torplayer.js"></script>
 <script src="/torsubs.js"></script>

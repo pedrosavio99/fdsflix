@@ -61,6 +61,8 @@ const adshieldFallback = require('./lib/adshieldFallback');
 const novelasflix = require('./lib/novelasflix');
 const novelasMedia = require('./lib/novelasMedia');
 const novelasEdge = require('./lib/novelasEdge');
+const dublados = require('./lib/dublados');
+const tmdbLite = require('./lib/tmdbLite');
 const novelasLog = require('./lib/novelasLog');
 
 const app = express();
@@ -1558,6 +1560,52 @@ app.get('/api/novelas/playlist', (req, res) => {
 
 // Playlist/segmento pelo Render (reserva). O token é a autorização; não é proxy aberto.
 app.get('/api/novelas/media', (req, res) => novelasMedia.serve(req, res));
+
+/* ------------------------------------------------------------------ */
+/* Dublados (RedeCanais) — aba em teste, admin liga no switch           */
+/* ------------------------------------------------------------------ */
+
+function dubladosPublicOn() {
+  const state = site.snapshot();
+  return Boolean(state && state.dublados && state.dublados.on);
+}
+
+async function requireDublados(req, res, next) {
+  try { await site.ready(); } catch (err) { /* sem Supabase: memória */ }
+  if (dubladosPublicOn() || statsKeyOK(req)) return next();
+  return res.status(403).json({ error: 'A aba Dublados está desligada.' });
+}
+
+app.get('/api/dublados/config', requireApiKey, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try { await site.ready(); } catch (err) { /* memória */ }
+  res.json({ ok: true, enabled: dubladosPublicOn(), admin: statsKeyOK(req) });
+});
+
+app.get('/api/dublados/list', requireApiKey, requireDublados, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const out = await tmdbLite.popular(Number(req.query.page) || 1);
+    res.json({ ok: true, page: out.page, hasMore: out.hasMore, items: out.items });
+  } catch (err) { res.status(502).json({ error: 'Não consegui listar os filmes agora.' }); }
+});
+
+app.get('/api/dublados/servers', requireApiKey, requireDublados, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const id = Number(req.query.id) || 0;
+  const title = String(req.query.title || '').slice(0, 120);
+  const year = Number(req.query.year) || 0;
+  const link = String(req.query.url || '').slice(0, 300);
+  try {
+    const out = link ? await dublados.resolveUrl(link) : await dublados.resolve({ id, title, year });
+    if (!out.ok) return res.status(404).json({ error: out.error || 'Filme não encontrado.' });
+    novelasLog.info('dub', `${title} (${year}) · ${out.servers.length} servidor(es) no RedeCanais`);
+    res.json({ ok: true, film: out.film, title: out.title, year: out.year, poster: out.poster, sinopse: out.sinopse || '', servers: out.servers });
+  } catch (err) {
+    novelasLog.err('dub', err.message);
+    res.status(502).json({ error: 'Não consegui falar com o RedeCanais agora.' });
+  }
+});
 
 /* ------------------------------------------------------------------ */
 /* Pix (teste de permissão por pagamento; só o administrador)           */

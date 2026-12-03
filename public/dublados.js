@@ -1,0 +1,476 @@
+/*
+ * fdsFlix · aba "Dublados" (em teste)
+ *
+ * Grade = populares do TMDB. Ao abrir um filme, o servidor procura no RedeCanais
+ * (slug + API do Dooplay) e devolve os servidores. Nesta versão os players tocam
+ * no iframe do site (os seis bloqueiam extração: Turnstile, auth, token preso ao IP).
+ *
+ * Admin liga/desliga a aba no cabeçalho (e em Site → "Aba Dublados"). Logs no botão
+ * "Logs" (mesmo /api/admin/novelas/log, que já mostra os passos com prefixo [dub]).
+ */
+(function () {
+  'use strict';
+
+  var CONFIG = window.__FDSFLIX_CONFIG__ || {};
+  var API_BASE = String(CONFIG.apiBase || '').replace(/\/+$/, '');
+
+  function adminKey() { try { return localStorage.getItem('fdsflix.adminKey') || ''; } catch (e) { return ''; } }
+  function isAdmin() { return document.documentElement.classList.contains('is-admin') || !!adminKey(); }
+
+  function api(path, options) {
+    options = options || {};
+    var headers = Object.assign({}, options.headers || {});
+    if (CONFIG.apiKey) headers['x-api-key'] = CONFIG.apiKey;
+    var key = adminKey();
+    if (key) headers['x-stats-key'] = key;
+    if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    return fetch(API_BASE + path, {
+      method: options.method || 'GET',
+      headers: headers,
+      body: options.body,
+      cache: 'no-store'
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) {
+          var err = new Error(d.error || ('HTTP ' + r.status));
+          err.status = r.status;
+          throw err;
+        }
+        return d;
+      });
+    }).catch(function (err) {
+      if (err && !err.status && (err.name === 'TypeError' || /networkerror|failed to fetch/i.test(err.message || ''))) {
+        throw new Error('Falha de conexão. Tente de novo.');
+      }
+      throw err;
+    });
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  var CSS = [
+    '#dubladosDialog{width:min(1040px,calc(100vw - 1.5rem));max-width:1040px;padding:0;border-radius:16px;overflow:hidden}',
+    '#dubladosDialog .dub-wrap{display:flex;flex-direction:column;height:min(90vh,880px)}',
+    '#dubladosDialog .dub-head{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.03),transparent);flex:0 0 auto}',
+    '#dubladosDialog .dub-head h3{margin:0;font-size:1.12rem}',
+    '#dubladosDialog .dub-sub{font-size:.75rem;color:var(--muted);margin-top:1px}',
+    '#dubladosDialog .dub-actions{margin-left:auto;display:flex;align-items:center;gap:8px}',
+    '#dubladosDialog .dub-pub{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--muted);cursor:pointer;user-select:none;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel-2)}',
+    '#dubladosDialog .dub-pub input{position:absolute;opacity:0;width:1px;height:1px}',
+    '#dubladosDialog .dub-pub i{width:30px;height:16px;border-radius:999px;background:#3a3a4c;position:relative;transition:background .18s}',
+    '#dubladosDialog .dub-pub i:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .18s}',
+    '#dubladosDialog .dub-pub input:checked + i{background:var(--ok)}',
+    '#dubladosDialog .dub-pub input:checked + i:after{transform:translateX(14px)}',
+    '#dubladosDialog .dub-search{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg-2);flex:0 0 auto}',
+    '#dubladosDialog .dub-search input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:999px;color:var(--text);padding:9px 14px;font-size:.9rem;outline:none}',
+    '#dubladosDialog .dub-search input:focus{border-color:var(--brand)}',
+    '#dubladosDialog .dub-note{margin:10px 16px 0;font-size:.8rem;color:var(--muted)}',
+    '#dubladosDialog .dub-note:empty{display:none}',
+    '#dubladosDialog .dub-note.err{color:var(--err)}',
+    '#dubladosDialog .dub-note.ok{color:var(--ok)}',
+    '#dubladosDialog .dub-body{flex:1;min-height:0;overflow:auto;padding:12px 16px 16px}',
+    '#dubladosDialog .dub-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:12px}',
+    '#dubladosDialog .dub-grid[hidden]{display:none !important}',
+    '#dubladosDialog .dub-card{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .16s,border-color .16s}',
+    '#dubladosDialog .dub-card:hover{transform:translateY(-3px);border-color:var(--brand)}',
+    '#dubladosDialog .dub-card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:#0a0a10}',
+    '#dubladosDialog .dub-card b{display:block;font-size:.77rem;line-height:1.25;padding:7px 8px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em}',
+    '#dubladosDialog .dub-more{display:block;margin:14px auto 2px;padding:9px 18px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:.84rem}',
+    '#dubladosDialog .dub-more[hidden]{display:none !important}',
+    '#dubladosDialog .dub-hero{display:flex;gap:14px;align-items:flex-start;margin-bottom:12px}',
+    '#dubladosDialog .dub-hero img{width:104px;aspect-ratio:2/3;object-fit:cover;border-radius:10px;border:1px solid var(--line)}',
+    '#dubladosDialog .dub-hero h4{margin:0 0 6px;font-size:1.05rem}',
+    '#dubladosDialog .dub-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}',
+    '#dubladosDialog .dub-chip{font-size:.72rem;padding:3px 9px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line);color:var(--muted)}',
+    '#dubladosDialog .dub-chip.dub{color:#fff;background:rgba(53,208,127,.16);border-color:rgba(53,208,127,.5)}',
+    '#dubladosDialog .dub-servers{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}',
+    '#dubladosDialog .dub-servers button{padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:.82rem}',
+    '#dubladosDialog .dub-servers button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}',
+    '#dubladosDialog .dub-frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;border:1px solid var(--line)}',
+    '#dubladosDialog .dub-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}',
+    '#dubladosDialog .dub-frame .dub-wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:.85rem;background:#000}',
+    '#dubladosDialog .dub-back{background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:.85rem;padding:2px 0;margin-bottom:10px}',
+    '#dubladosDialog .dub-back:hover{color:var(--text)}',
+    '#dubladosDialog .dub-logs{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-2);padding:8px 10px;max-height:200px;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace}',
+    '#dubladosDialog .dub-logs[hidden]{display:none !important}',
+    '#dubladosDialog .dub-logs .t{color:#6b7385;margin-right:.5rem}',
+    '#dubladosDialog .dub-logs .warn{color:#ffd479}',
+    '#dubladosDialog .dub-logs .err{color:#ff8f8f}',
+    '#dubladosDialog .dub-logs .ok{color:#7ee2a8}',
+    '@media (max-width:640px){',
+    '  #dubladosDialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}',
+    '  #dubladosDialog .dub-wrap{height:100dvh}',
+    '  #dubladosDialog .dub-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:9px}',
+    '  #dubladosDialog .dub-head{padding:10px 12px}',
+    '  #dubladosDialog .dub-body{padding:10px 12px 12px}',
+    '}'
+  ].join('\n');
+
+  var dlg, gridEl, detailEl, noteEl, subEl, pubInput, moreEl, logsEl, frameBox;
+  var state = { page: 1, hasMore: false, site: null, busy: false, current: null, server: null, logs: false, timer: 0 };
+
+  function setNote(text, kind) {
+    noteEl.textContent = text || '';
+    noteEl.className = 'dub-note' + (kind ? ' ' + kind : '');
+  }
+
+  function build() {
+    if (dlg) return;
+    var style = el('style');
+    style.textContent = CSS;
+    document.head.appendChild(style);
+
+    dlg = el('dialog', 'cfg');
+    dlg.id = 'dubladosDialog';
+    var wrap = el('div', 'dub-wrap');
+
+    var head = el('div', 'dub-head');
+    var box = el('div');
+    box.appendChild(el('h3', '', 'Dublados'));
+    subEl = el('div', 'dub-sub', 'Filmes dublados (RedeCanais) · em teste');
+    box.appendChild(subEl);
+    head.appendChild(box);
+
+    var actions = el('div', 'dub-actions');
+
+    var logsBtn = el('button', 'ghost admin-only', 'Logs');
+    logsBtn.type = 'button';
+    logsBtn.addEventListener('click', toggleLogs);
+    actions.appendChild(logsBtn);
+
+    var pub = el('label', 'dub-pub admin-only');
+    pub.title = 'Mostrar a aba Dublados para os visitantes';
+    pubInput = el('input');
+    pubInput.type = 'checkbox';
+    pub.appendChild(pubInput);
+    pub.appendChild(el('i'));
+    pub.appendChild(el('b', '', 'Pública'));
+    pub.addEventListener('change', togglePublic);
+    actions.appendChild(pub);
+
+    var close = el('button', 'ghost', '✕');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Fechar');
+    close.addEventListener('click', function () { dlg.close(); });
+    actions.appendChild(close);
+    head.appendChild(actions);
+
+    var search = el('div', 'dub-search');
+    var input = el('input');
+    input.type = 'search';
+    input.placeholder = 'Buscar filme ou colar link do RedeCanais…';
+    input.setAttribute('aria-label', 'Buscar filme');
+    search.appendChild(input);
+    var searchTimer = null;
+    input.addEventListener('input', function () {
+      clearTimeout(searchTimer);
+      var q = input.value.trim();
+      searchTimer = setTimeout(function () {
+        if (!q) loadPage(1);
+        else if (/^https?:\/\//i.test(q)) openLink(q);
+        else runSearch(q);
+      }, 400);
+    });
+
+    noteEl = el('p', 'dub-note');
+    noteEl.setAttribute('role', 'status');
+    var body = el('div', 'dub-body');
+    gridEl = el('div', 'dub-grid');
+    moreEl = el('button', 'dub-more', 'Carregar mais');
+    moreEl.type = 'button';
+    moreEl.hidden = true;
+    moreEl.addEventListener('click', function () { loadPage(state.page + 1); });
+    detailEl = el('div');
+    detailEl.hidden = true;
+    logsEl = el('div', 'dub-logs admin-only');
+    logsEl.hidden = true;
+
+    body.appendChild(gridEl);
+    body.appendChild(moreEl);
+    body.appendChild(detailEl);
+    body.appendChild(logsEl);
+
+    wrap.appendChild(head);
+    wrap.appendChild(search);
+    wrap.appendChild(noteEl);
+    wrap.appendChild(body);
+    dlg.appendChild(wrap);
+    document.body.appendChild(dlg);
+
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', function () { stopLogs(); });
+    if (isAdmin()) loadSiteState();
+  }
+
+  function paintCard(item) {
+    var card = el('div', 'dub-card');
+    var img = el('img');
+    img.loading = 'lazy';
+    img.src = item.poster || '';
+    img.alt = item.title;
+    img.addEventListener('error', function () { img.style.visibility = 'hidden'; });
+    card.appendChild(img);
+    card.appendChild(el('b', '', item.title + (item.year ? ' (' + item.year + ')' : '')));
+    card.addEventListener('click', function () { openMovie(item); });
+    gridEl.appendChild(card);
+  }
+
+  function loadPage(page) {
+    if (state.busy) return;
+    state.busy = true;
+    detailEl.hidden = true;
+    detailEl.textContent = '';
+    gridEl.hidden = false;
+    if (page === 1) gridEl.textContent = '';
+    setNote('Carregando filmes…');
+    api('/api/dublados/list?page=' + page).then(function (d) {
+      state.page = d.page || page;
+      state.hasMore = !!d.hasMore;
+      (d.items || []).forEach(paintCard);
+      moreEl.hidden = !state.hasMore;
+      setNote('');
+      if (subEl) subEl.textContent = 'Populares · ' + gridEl.children.length + ' filmes';
+    }).catch(function (err) { setNote(err.message, 'err'); })
+      .then(function () { state.busy = false; });
+  }
+
+  function runSearch(q) {
+    setNote('Buscando "' + q + '"…');
+    gridEl.hidden = false;
+    gridEl.textContent = '';
+    detailEl.hidden = true;
+    detailEl.textContent = '';
+    moreEl.hidden = true;
+    api('/api/search?q=' + encodeURIComponent(q)).then(function (d) {
+      var items = (d.results || []).filter(function (r) { return r.type === 'movie' && r.id; }).map(function (r) {
+        return {
+          id: Number(r.id),
+          title: String(r.title || ''),
+          year: Number(r.year) || 0,
+          poster: r.poster ? ('https://image.tmdb.org/t/p/w342' + r.poster) : '',
+          overview: String(r.overview || '')
+        };
+      });
+      items.forEach(paintCard);
+      setNote(items.length ? '' : 'Nada encontrado para "' + q + '".');
+      if (subEl) subEl.textContent = 'Busca · ' + items.length + ' filme(s)';
+    }).catch(function (err) { setNote(err.message, 'err'); });
+  }
+
+  function showFilm(data) {
+    setNote('');
+    gridEl.hidden = true;
+    moreEl.hidden = true;
+    detailEl.hidden = false;
+    detailEl.textContent = '';
+    var filmTitle = String(data.title || 'Filme').replace(/\s*\(\d{4}\)\s*$/, '');
+    if (subEl) subEl.textContent = filmTitle + (data.year ? ' (' + data.year + ')' : '');
+
+    var back = el('button', 'dub-back', '← Voltar');
+    back.type = 'button';
+    back.addEventListener('click', function () { detailEl.hidden = true; detailEl.textContent = ''; gridEl.hidden = false; moreEl.hidden = !state.hasMore; setNote(''); });
+    detailEl.appendChild(back);
+
+    var hero = el('div', 'dub-hero');
+    var img = el('img');
+    img.src = data.poster || '';
+    img.alt = data.title || '';
+    hero.appendChild(img);
+    var info = el('div');
+    info.appendChild(el('h4', '', filmTitle + (data.year ? ' (' + data.year + ')' : '')));
+    var chips = el('div', 'dub-chips');
+    chips.appendChild(el('span', 'dub-chip', 'Filme'));
+    chips.appendChild(el('span', 'dub-chip', 'RedeCanais'));
+    info.appendChild(chips);
+    if (data.overview) {
+      var syn = el('p', '', data.overview);
+      syn.style.cssText = 'margin:0;color:var(--muted);font-size:.84rem;line-height:1.5;max-height:5.4em;overflow:auto';
+      info.appendChild(syn);
+    }
+    hero.appendChild(info);
+    detailEl.appendChild(hero);
+
+    var serversBox = el('div', 'dub-servers');
+    serversBox.id = 'dubServers';
+    detailEl.appendChild(serversBox);
+
+    frameBox = el('div', 'dub-frame');
+    frameBox.appendChild(el('div', 'dub-wait', 'Escolha um servidor acima'));
+    detailEl.appendChild(frameBox);
+
+    (data.servers || []).forEach(function (s) {
+      var b = el('button', '', s.label);
+      b.type = 'button';
+      b.title = (s.dub ? 'Dublado' : 'Legendado') + ' · ' + s.url;
+      b.addEventListener('click', function () { playServer(s, b); });
+      serversBox.appendChild(b);
+    });
+    if (!(data.servers || []).length) setNote('O RedeCanais não devolveu servidores para este filme.', 'err');
+  }
+
+  function openMovie(item) {
+    state.current = item;
+    state.server = null;
+    setNote('Procurando no RedeCanais… (pode levar alguns segundos)');
+    gridEl.hidden = true;
+    moreEl.hidden = true;
+    detailEl.hidden = false;
+    detailEl.textContent = '';
+    api('/api/dublados/servers?id=' + item.id + '&title=' + encodeURIComponent(item.title) + '&year=' + (item.year || ''))
+      .then(function (d) {
+        showFilm({
+          title: d.title || item.title,
+          year: d.year || item.year,
+          poster: item.poster,
+          overview: item.overview,
+          servers: d.servers || []
+        });
+      })
+      .catch(function (err) {
+        setNote(err.message, 'err');
+        detailEl.hidden = true;
+        detailEl.textContent = '';
+        gridEl.hidden = false;
+        moreEl.hidden = !state.hasMore;
+      });
+  }
+
+  function openLink(url) {
+    setNote('Abrindo o link do RedeCanais…');
+    gridEl.hidden = true;
+    moreEl.hidden = true;
+    detailEl.hidden = false;
+    detailEl.textContent = '';
+    api('/api/dublados/servers?url=' + encodeURIComponent(url))
+      .then(function (d) {
+        showFilm({
+          title: (d.title || 'Filme').replace(/\s*\(\d{4}\)\s*$/, ''),
+          year: d.year || 0,
+          poster: d.poster || '',
+          overview: d.sinopse || '',
+          servers: d.servers || []
+        });
+      })
+      .catch(function (err) {
+        setNote(err.message, 'err');
+        detailEl.hidden = true;
+        detailEl.textContent = '';
+        gridEl.hidden = false;
+        moreEl.hidden = !state.hasMore;
+      });
+  }
+
+  function playServer(server, btn) {
+    state.server = server;
+    Array.prototype.forEach.call(detailEl.querySelectorAll('.dub-servers button'), function (b) { b.classList.remove('on'); });
+    if (btn) btn.classList.add('on');
+    frameBox.textContent = '';
+    var frame = el('iframe');
+    frame.src = server.url;
+    frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
+    frame.setAttribute('allowfullscreen', '');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.setAttribute('title', server.label);
+    frameBox.appendChild(frame);
+    setNote('Servidor ' + server.n + ': se não carregar, tente outro (os embeds bloqueiam uns aos outros).');
+  }
+
+  /* ---------------- admin ---------------- */
+
+  function loadSiteState() {
+    api('/api/site/admin').then(function (d) {
+      state.site = d;
+      pubInput.checked = !!(d.dublados && d.dublados.on);
+      if (subEl) subEl.textContent = pubInput.checked ? 'Dublados · visível no menu' : 'Dublados · só admin';
+    }).catch(function () { /* sem admin */ });
+  }
+
+  function togglePublic() {
+    if (!state.site) { pubInput.checked = !pubInput.checked; setNote('Não consegui falar com o servidor.', 'err'); return; }
+    var on = pubInput.checked;
+    pubInput.disabled = true;
+    api('/api/site/set', {
+      method: 'POST',
+      body: JSON.stringify({
+        maintenance: state.site.maintenance,
+        moved: state.site.moved,
+        novelas: state.site.novelas,
+        dublados: { on: on }
+      })
+    }).then(function (out) {
+      state.site = out;
+      pubInput.checked = !!(out.dublados && out.dublados.on);
+      if (subEl) subEl.textContent = pubInput.checked ? 'Dublados · visível no menu' : 'Dublados · só admin';
+      setNote(pubInput.checked ? 'Pronto: a aba Dublados aparece para os visitantes.' : 'Pronto: a aba Dublados está escondida.', 'ok');
+    }).catch(function (err) {
+      pubInput.checked = !on;
+      setNote('Não consegui salvar: ' + err.message, 'err');
+    }).then(function () { pubInput.disabled = false; });
+  }
+
+  function toggleLogs() {
+    state.logs = !state.logs;
+    logsEl.hidden = !state.logs;
+    if (!state.logs) { stopLogs(); return; }
+    loadLogs();
+    state.timer = setInterval(function () { if (state.logs && dlg.open) loadLogs(); }, 4000);
+  }
+
+  function stopLogs() {
+    if (state.timer) { clearInterval(state.timer); state.timer = 0; }
+  }
+
+  function loadLogs() {
+    api('/api/admin/novelas/log?limit=120').then(function (d) {
+      logsEl.textContent = '';
+      var items = (d.items || []).slice().reverse();
+      if (!items.length) { logsEl.textContent = 'Nada registrado ainda.'; return; }
+      items.forEach(function (item) {
+        var row = el('div');
+        row.appendChild(el('span', 't', new Date(item.t).toLocaleTimeString('pt-BR')));
+        row.appendChild(el('span', item.level, '[' + item.step + '] '));
+        row.appendChild(document.createTextNode(item.message));
+        logsEl.appendChild(row);
+      });
+    }).catch(function (err) { logsEl.textContent = 'Não consegui ler os logs: ' + err.message; });
+  }
+
+  /* ---------------- entrada ---------------- */
+
+  function openDialog() {
+    build();
+    if (!dlg.open) dlg.showModal();
+    if (!gridEl.children.length) loadPage(1);
+    if (isAdmin() && !state.site) loadSiteState();
+  }
+
+  function makeButton() {
+    var btn = el('button', 'nav-btn');
+    btn.id = 'dubladosOpen';
+    btn.type = 'button';
+    btn.title = 'Dublados: filmes dublados (em teste)';
+    btn.setAttribute('aria-label', 'Dublados');
+    btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m0 2v12h16V6H4m3 2h2v2H7V8m4 0h2v2h-2V8m4 0h2v2h-2V8M7 12h2v2H7v-2m4 0h2v2h-2v-2m4 0h2v2h-2v-2"/></svg><span class="lbl">Dublados</span>';
+    btn.addEventListener('click', openDialog);
+    return btn;
+  }
+
+  function boot() {
+    api('/api/dublados/config').then(function (cfg) {
+      if (!(cfg && (cfg.enabled || cfg.admin || isAdmin()))) return;
+      var nav = document.querySelector('.nav-right');
+      if (!nav || document.getElementById('dubladosOpen')) return;
+      var btn = makeButton();
+      var anchor = document.getElementById('liveOpen');
+      if (anchor && anchor.parentNode === nav) nav.insertBefore(btn, anchor); else nav.appendChild(btn);
+    }).catch(function () { /* sem servidor */ });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
