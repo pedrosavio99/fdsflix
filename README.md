@@ -145,8 +145,9 @@ Catálogo de novelas com busca, temporadas e episódios em uma aba própria. O i
 cabeçalho do próprio painel (e também em **Site → "Aba Novelas"**): com ele desligado, só o admin vê a aba.
 O vídeo é entregue pelo nó do AdFallback (0 byte no Render); sem nó, o admin ainda toca pelo Render e o
 visitante recebe um aviso neutro. Como a origem limita pedidos por IP (429), o servidor guarda o vídeo
-resolvido por 6 h, junta pedidos iguais e repete a chamada pelo relay quando precisa. Os logs passo a passo
-ficam em "Logs da aba Novelas" (admin). Detalhes em `AGENTS.md`, seção "Novelas".
+resolvido por 6 h, junta pedidos iguais e repete a chamada pelo relay quando precisa. As abas **Catálogo / Logs** no topo (admin)
+mostram o passo a passo da resolução, com ponto vermelho quando algo falha. Detalhes em `AGENTS.md`,
+seção "Novelas".
 
 ## Como rodar
 

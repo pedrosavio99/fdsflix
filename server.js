@@ -1432,6 +1432,8 @@ app.get('/api/novelas/stream', requireApiKey, requireNovelas, async (req, res) =
   const episode = Number(req.query.e || 1);
   const audio = String(req.query.audio || 'dub') === 'orig' ? 'orig' : 'dub';
   const admin = statsKeyOK(req);
+  const nocache = String(req.query.nocache || '') === '1';
+  if (nocache) novelasflix.dropCache(slug, season, episode, audio);
   try {
     const info = await novelasflix.resolveEpisode(slug, season, episode, { audio });
     const prepared = await adshieldFallback.prepare({ url: info.url, referer: info.referer, timeoutMs: 20000 }).catch(() => ({ ok: false }));
@@ -1440,14 +1442,27 @@ app.get('/api/novelas/stream', requireApiKey, requireNovelas, async (req, res) =
       audio: info.audio, audioType: info.audioType, audios: info.audios || []
     };
     if (prepared.ok && prepared.url) {
-      novelasLog.info('entrega', `${slug} ${season}x${episode} · nó ${prepared.host || 'adfallback'}`);
-      return res.json({ ...base, url: prepared.url, via: 'node' });
+      // Página https + nó http = o navegador bloqueia (mixed content) e o hls.js dá manifestLoadError.
+      const pageHttps = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim() === 'https';
+      const mixed = pageHttps && /^http:\/\//i.test(prepared.url);
+      if (mixed) {
+        novelasLog.warn('entrega', `${slug} ${season}x${episode} · nó em http numa página https (mixed content) — caindo para o Render`);
+      } else {
+        // O nó pode estar de pé mas devolver erro/challenge para ESTA mídia (IP, host expirado).
+        // Confere a playlist antes de mandar para o navegador; se não abrir, cai para o Render.
+        const check = await novelasflix.checkPlaylist(prepared.url);
+        if (check.ok) {
+          novelasLog.info('entrega', `${slug} ${season}x${episode} · nó ${prepared.host || 'adfallback'}`);
+          return res.json({ ...base, url: prepared.url, via: 'node', node: prepared.host || null });
+        }
+        novelasLog.warn('entrega', `${slug} ${season}x${episode} · nó ${prepared.host || 'adfallback'} devolveu playlist inválida (HTTP ${check.status}) — caindo para o Render`);
+      }
     }
     // Sem nó: o Render só pode entrar com ALLOW_RENDER_VIDEO=1. Para o admin, é permitido
     // (é a banda dele, e assim ele testa antes de existir nó) — o token carrega essa decisão.
     if (ALLOW_RENDER_VIDEO || admin) {
       const token = novelasMedia.register(info.url, info.referer, { renderOk: true });
-      novelasLog.warn('entrega', `${slug} ${season}x${episode} · sem nó, saindo pelo Render${admin ? ' (admin)' : ''}`);
+      novelasLog.warn('entrega', `${slug} ${season}x${episode} · saindo pelo Render${admin ? ' (admin)' : ''}`);
       return res.json({ ...base, url: absoluteUrl(req, `/api/novelas/media?t=${encodeURIComponent(token)}`), via: 'render' });
     }
     novelasLog.warn('entrega', `${slug} ${season}x${episode} · sem nó do AdFallback e Render bloqueado`);
@@ -1503,7 +1518,7 @@ app.post('/api/novelas/report', requireApiKey, requireNovelas, (req, res) => {
   const episode = Number(body.e || 0);
   const stage = String(body.stage || 'player').slice(0, 20);
   const message = String(body.message || '').slice(0, 200);
-  novelasLog.warn('navegador', `${slug} ${season}x${episode} · ${stage} · ${message}`);
+  novelasLog.warn('navegador', `${slug} ${season}x${episode} · ${stage}${body.via ? ' · via ' + String(body.via).slice(0, 12) : ''} · ${message}`);
   res.json({ ok: true });
 });
 

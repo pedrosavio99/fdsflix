@@ -1,15 +1,12 @@
 /*
  * fdsFlix · aba "Novelas"
  *
- * Catálogo de novelas (busca + grade), temporadas, episódios e player HLS.
- * Os dados vêm de /api/novelas/*; o vídeo chega como URL pronta (pelo nó do
- * adproxy, ou pelo Render quando liberado) — esta tela só toca o que o servidor
- * devolve.
+ * Catálogo (busca + grade), temporadas, episódios e player HLS em três telas
+ * separadas — grade, novela e "assistindo" — para nunca precisar rolar até o
+ * vídeo. O admin tem o interruptor "Pública" no cabeçalho e a tela de Logs.
  *
- * A aba aparece no menu quando o admin liga. O interruptor fica AQUI, no cabeçalho
- * (e também em Site → "Aba Novelas"); o admin vê a aba mesmo desligada, para testar.
- * Os logs da resolução (passo a passo, 429 do site, erros do player) ficam no
- * "Logs" no pé do painel, só para o admin.
+ * Dados: /api/novelas/*. O vídeo chega pronto (nó do adproxy ou Render); esta
+ * tela só toca a URL. Texto vindo do site entra sempre por textContent.
  */
 (function () {
   'use strict';
@@ -44,7 +41,6 @@
         return d;
       });
     }).catch(function (err) {
-      // Falha de rede (servidor reiniciando, internet caiu) não vira texto técnico na tela.
       if (err && !err.status && (err.name === 'TypeError' || /networkerror|failed to fetch/i.test(err.message || ''))) {
         var friendly = new Error('Falha de conexão. Verifique a internet e tente de novo.');
         friendly.network = true;
@@ -73,27 +69,33 @@
 
   var CSS = [
     '#novelasDialog{width:min(1120px,calc(100vw - 1.5rem));max-width:1120px;padding:0;border-radius:16px;overflow:hidden}',
-    '#novelasDialog .nvd-wrap{display:flex;flex-direction:column;max-height:min(92vh,920px)}',
-    '#novelasDialog .nvd-head{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.03),transparent)}',
-    '#novelasDialog .nvd-head h3{margin:0;font-size:1.15rem;letter-spacing:.2px}',
-    '#novelasDialog .nvd-sub{font-size:.76rem;color:var(--muted);margin-top:1px}',
-    '#novelasDialog .nvd-head-actions{margin-left:auto;display:flex;align-items:center;gap:10px}',
+    '#novelasDialog .nvd-wrap{display:flex;flex-direction:column;height:min(92vh,900px)}',
+    '#novelasDialog .nvd-head{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.03),transparent);flex:0 0 auto}',
+    '#novelasDialog .nvd-head h3{margin:0;font-size:1.12rem}',
+    '#novelasDialog .nvd-sub{font-size:.75rem;color:var(--muted);margin-top:1px}',
+    '#novelasDialog .nvd-head-actions{margin-left:auto;display:flex;align-items:center;gap:8px}',
     '#novelasDialog .nvd-pub{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--muted);cursor:pointer;user-select:none;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel-2)}',
     '#novelasDialog .nvd-pub input{position:absolute;opacity:0;width:1px;height:1px}',
-    '#novelasDialog .nvd-pub i{width:30px;height:16px;border-radius:999px;background:#3a3a4c;position:relative;transition:background .18s}',
+    '#novelasDialog .nvd-pub i{width:30px;height:16px;border-radius:999px;background:#3a3a4c;position:relative;transition:background .18s;flex:0 0 auto}',
     '#novelasDialog .nvd-pub i:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .18s}',
     '#novelasDialog .nvd-pub input:checked + i{background:var(--ok)}',
     '#novelasDialog .nvd-pub input:checked + i:after{transform:translateX(14px)}',
     '#novelasDialog .nvd-pub b{color:var(--text);font-weight:600}',
-    '#novelasDialog .nvd-search{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--bg-2);position:sticky;top:0;z-index:2}',
+    '#novelasDialog .nvd-search{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg-2);flex:0 0 auto}',
+    '#novelasDialog .nvd-search[hidden]{display:none !important}',
     '#novelasDialog .nvd-search svg{width:17px;height:17px;fill:var(--muted);flex:0 0 auto}',
     '#novelasDialog .nvd-search input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:999px;color:var(--text);padding:9px 14px;font-size:.9rem;outline:none}',
     '#novelasDialog .nvd-search input:focus{border-color:var(--brand)}',
-    '#novelasDialog .nvd-search button{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:1rem;padding:4px 6px}',
-    '#novelasDialog .nvd-body{overflow:auto;padding:14px 16px 18px;flex:1}',
-    '#novelasDialog .nvd-note{min-height:1.15em;margin:0 0 8px;font-size:.82rem;color:var(--muted)}',
+    '#novelasDialog .nvd-body{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}',
+    '#novelasDialog .nvd-note{margin:10px 16px 0;font-size:.8rem;color:var(--muted);flex:0 0 auto}',
+    '#novelasDialog .nvd-note:empty{display:none}',
     '#novelasDialog .nvd-note.err{color:var(--err)}',
     '#novelasDialog .nvd-note.ok{color:var(--ok)}',
+    '#novelasDialog .nvd-banner{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:10px 16px 0;padding:8px 12px;border:1px dashed rgba(255,176,32,.55);border-radius:10px;background:rgba(255,176,32,.08);color:var(--warn);font-size:.8rem;flex:0 0 auto}',
+    '#novelasDialog .nvd-banner[hidden]{display:none !important}',
+    '#novelasDialog .nvd-view{flex:1;min-height:0;padding:12px 16px 16px}',
+    '#novelasDialog .nvd-view[hidden]{display:none !important}',
+    '#novelasDialog .nvd-view.nvd-scroll{overflow:auto}',
     '#novelasDialog .nvd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:12px}',
     '#novelasDialog .nvd-card{position:relative;background:var(--panel-2);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .16s var(--ease),border-color .16s,box-shadow .16s}',
     '#novelasDialog .nvd-card:hover{transform:translateY(-3px);border-color:var(--brand);box-shadow:0 10px 24px rgba(0,0,0,.35)}',
@@ -103,86 +105,104 @@
     '#novelasDialog .nvd-card .nvd-play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .16s;background:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.55))}',
     '#novelasDialog .nvd-card:hover .nvd-play{opacity:1}',
     '#novelasDialog .nvd-play span{width:42px;height:42px;border-radius:50%;background:var(--brand);display:grid;place-items:center;color:#fff;font-size:.9rem}',
-    '#novelasDialog .nvd-card b{display:block;font-size:.78rem;line-height:1.25;padding:7px 8px;font-weight:600;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em}',
+    '#novelasDialog .nvd-card b{display:block;font-size:.78rem;line-height:1.25;padding:7px 8px;font-weight:600;color:var(--text);-webkit-line-clamp:2;-webkit-box-orient:vertical;display:-webkit-box;overflow:hidden;min-height:2.6em}',
     '#novelasDialog .nvd-more{display:block;margin:14px auto 2px;padding:9px 18px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:.84rem}',
     '#novelasDialog .nvd-more:hover{border-color:var(--brand)}',
     '#novelasDialog .nvd-more[hidden]{display:none !important}',
     '#novelasDialog .nvd-back{display:inline-flex;align-items:center;gap:6px;background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:.85rem;padding:2px 0;margin-bottom:10px}',
     '#novelasDialog .nvd-back:hover{color:var(--text)}',
     '#novelasDialog .nvd-hero{display:flex;gap:16px;align-items:flex-start}',
-    '#novelasDialog .nvd-hero .nvd-hposter{flex:0 0 118px;width:118px;aspect-ratio:2/3;border-radius:12px;object-fit:cover;border:1px solid var(--line);background:#0a0a10}',
-    '#novelasDialog .nvd-hero h4{margin:0 0 6px;font-size:1.12rem;line-height:1.25}',
+    '#novelasDialog .nvd-hero .nvd-hposter{flex:0 0 116px;width:116px;aspect-ratio:2/3;border-radius:12px;object-fit:cover;border:1px solid var(--line);background:#0a0a10}',
+    '#novelasDialog .nvd-hero h4{margin:0 0 6px;font-size:1.1rem;line-height:1.25}',
     '#novelasDialog .nvd-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}',
     '#novelasDialog .nvd-chip{font-size:.72rem;padding:3px 9px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line);color:var(--muted)}',
-    '#novelasDialog .nvd-chip.hot{color:#fff;background:rgba(229,9,20,.16);border-color:rgba(229,9,20,.5)}',
-    '#novelasDialog .nvd-syn{margin:0;color:var(--muted);font-size:.84rem;line-height:1.5;max-height:5.2em;overflow:auto;padding-right:4px}',
+    '#novelasDialog .nvd-syn{margin:0;color:var(--muted);font-size:.84rem;line-height:1.5;max-height:5.6em;overflow:auto;padding-right:4px}',
     '#novelasDialog .nvd-seasons{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 10px}',
     '#novelasDialog .nvd-seasons button{padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:.8rem}',
     '#novelasDialog .nvd-seasons button.on{background:var(--brand);border-color:var(--brand);color:#fff}',
-    '#novelasDialog .nvd-eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:7px;max-height:26vh;overflow:auto;padding:2px}',
+    '#novelasDialog .nvd-eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:7px}',
     '#novelasDialog .nvd-eps button{padding:9px 4px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:.83rem;font-variant-numeric:tabular-nums}',
     '#novelasDialog .nvd-eps button:hover{border-color:var(--brand)}',
     '#novelasDialog .nvd-eps button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}',
-    '#novelasDialog .nvd-player{margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#000}',
-    '#novelasDialog .nvd-player[hidden]{display:none !important}',
-    '#novelasDialog .nvd-pl-top{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);font-size:.82rem}',
-    '#novelasDialog .nvd-pl-top b{font-weight:600}',
-    '#novelasDialog .nvd-pl-top .nvd-audios{margin-left:auto;display:flex;gap:6px}',
+    /* tela "assistindo" */
+    '#novelasDialog .nvd-watch{display:flex;flex-direction:column;gap:10px;padding:10px 16px 12px}',
+    '#novelasDialog .nvd-watch-top{display:flex;align-items:center;gap:10px;font-size:.85rem;flex:0 0 auto}',
+    '#novelasDialog .nvd-watch-top b{font-weight:600}',
+    '#novelasDialog .nvd-audios{margin-left:auto;display:flex;gap:6px}',
     '#novelasDialog .nvd-audios button{padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);font-size:.74rem;cursor:pointer}',
     '#novelasDialog .nvd-audios button.on{background:var(--brand);border-color:var(--brand);color:#fff}',
-    '#novelasDialog .nvd-stage{position:relative;height:clamp(200px,46vh,520px);background:#000}',
+    '#novelasDialog .nvd-stage{position:relative;flex:1;min-height:200px;background:#000;border-radius:10px;overflow:hidden}',
     '#novelasDialog .nvd-stage video{width:100%;height:100%;display:block;background:#000;object-fit:contain}',
-    '#novelasDialog .nvd-spin{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.55);color:var(--text);font-size:.85rem;gap:10px;text-align:center;padding:16px}',
+    '#novelasDialog .nvd-spin{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.6);color:var(--text);font-size:.85rem;text-align:center;padding:16px}',
     '#novelasDialog .nvd-spin[hidden]{display:none !important}',
     '#novelasDialog .nvd-spin i{width:26px;height:26px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:var(--brand);animation:nvdspin .9s linear infinite;display:block;margin:0 auto 8px}',
-    '#novelasDialog .nvd-errbox{max-width:440px;padding:14px 16px;border:1px solid rgba(255,92,92,.45);border-radius:12px;background:rgba(20,10,12,.9);color:var(--text);font-size:.86rem;line-height:1.45;text-align:center}',
-    '#novelasDialog .nvd-errbox small{display:block;margin-top:6px;color:var(--muted);font-size:.76rem}',
+    '#novelasDialog .nvd-errbox{max-width:440px;padding:14px 16px;border:1px solid rgba(255,92,92,.45);border-radius:12px;background:rgba(20,10,12,.92);color:var(--text);font-size:.86rem;line-height:1.45;text-align:center}',
+    '#novelasDialog .nvd-errbox small{display:block;margin-top:6px;color:var(--muted);font-size:.75rem;word-break:break-word}',
     '#novelasDialog .nvd-errbox button{margin-top:10px}',
-    '#novelasDialog .nvd-pl-info{margin:0;padding:8px 12px;color:var(--muted);font-size:.78rem;background:var(--panel)}',
-    '#novelasDialog .nvd-banner{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:0 0 10px;padding:8px 12px;border:1px dashed rgba(255,176,32,.55);border-radius:10px;background:rgba(255,176,32,.08);color:var(--warn);font-size:.8rem}',
-    '#novelasDialog .nvd-banner[hidden]{display:none !important}',
+    '#novelasDialog .nvd-caption{margin:0;color:var(--muted);font-size:.78rem;flex:0 0 auto}',
+    '#novelasDialog .nvd-strip{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;flex:0 0 auto}',
+    '#novelasDialog .nvd-strip button{flex:0 0 auto;min-width:42px;padding:7px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:.8rem;font-variant-numeric:tabular-nums}',
+    '#novelasDialog .nvd-strip button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}',
+    /* logs */
+    '#novelasDialog .nvd-tabs{display:flex;gap:4px;padding:8px 16px 0;border-bottom:1px solid var(--line);background:var(--bg-2);flex:0 0 auto}',
+    '#novelasDialog .nvd-tabs[hidden]{display:none !important}',
+    '#novelasDialog .nvd-tab{display:flex;align-items:center;gap:7px;border:1px solid transparent;border-bottom:none;background:transparent;color:var(--muted);padding:7px 14px;border-radius:10px 10px 0 0;cursor:pointer;font-size:.85rem}',
+    '#novelasDialog .nvd-tab:hover{color:var(--text)}',
+    '#novelasDialog .nvd-tab.on{background:var(--panel);border-color:var(--line);color:var(--text);margin-bottom:-1px;font-weight:600;box-shadow:inset 0 -2px 0 var(--brand)}',
+    '#novelasDialog .nvd-dot{width:7px;height:7px;border-radius:50%;background:var(--err);display:inline-block;box-shadow:0 0 0 3px rgba(255,92,92,.18)}',
+    '#novelasDialog .nvd-dot[hidden]{display:none !important}',
+    '#novelasDialog .nvd-logbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto}',
+    '#novelasDialog .nvd-logactions{margin-left:auto;display:flex;gap:8px}',
+    '#novelasDialog .nvd-logbar .nvd-chip{font-size:.72rem}',
+    '#novelasDialog .nvd-logbar .nvd-chip.on{color:#fff;background:rgba(53,208,127,.18);border-color:rgba(53,208,127,.55)}',
+    '#novelasDialog .nvd-loglist{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:10px;background:rgba(0,0,0,.28);padding:8px 10px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}',
+    '#novelasDialog .nvd-loglist div{white-space:pre-wrap;word-break:break-word}',
+    '#novelasDialog .nvd-loglist .t{color:#6b7385;margin-right:.5rem}',
+    '#novelasDialog .nvd-loglist .info{color:#c9d4e3}',
+    '#novelasDialog .nvd-loglist .ok{color:#7ee2a8}',
+    '#novelasDialog .nvd-loglist .warn{color:#ffd479}',
+    '#novelasDialog .nvd-loglist .err{color:#ff8f8f}',
     '#novelasDialog .nvd-skel{aspect-ratio:2/3;border-radius:12px;background:linear-gradient(100deg,var(--panel-2) 30%,#22222f 50%,var(--panel-2) 70%);background-size:200% 100%;animation:nvdshimmer 1.2s infinite}',
-    '#novelasDialog .diag{margin-top:16px}',
-    '#novelasDialog .diag-log{max-height:220px}',
+    '#novelasDialog .nvd-hide{display:none !important}',
     '@keyframes nvdspin{to{transform:rotate(360deg)}}',
     '@keyframes nvdshimmer{to{background-position:-200% 0}}',
     '@media (max-width:640px){',
     '  #novelasDialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}',
-    '  #novelasDialog .nvd-wrap{max-height:100dvh}',
-    '  #novelasDialog .nvd-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:9px}',
+    '  #novelasDialog .nvd-wrap{height:100dvh}',
+    '  #novelasDialog .nvd-grid{grid-template-columns:repeat(auto-fill,minmax(102px,1fr));gap:9px}',
     '  #novelasDialog .nvd-hero .nvd-hposter{flex-basis:92px;width:92px}',
-    '  #novelasDialog .nvd-eps{grid-template-columns:repeat(auto-fill,minmax(54px,1fr));max-height:30vh}',
+    '  #novelasDialog .nvd-eps{grid-template-columns:repeat(auto-fill,minmax(54px,1fr))}',
     '  #novelasDialog .nvd-head{padding:10px 12px}',
     '  #novelasDialog .nvd-search{padding:10px 12px}',
-    '  #novelasDialog .nvd-body{padding:12px}',
+    '  #novelasDialog .nvd-view{padding:10px 12px 12px}',
+    '  #novelasDialog .nvd-watch{padding:8px 10px 10px}',
+    '  #novelasDialog .nvd-note,#novelasDialog .nvd-banner{margin-left:12px;margin-right:12px}',
+    '  #novelasDialog .nvd-pub b{display:none}',
+    '  #novelasDialog .nvd-logactions{margin-left:0;width:100%}',
+    '  #novelasDialog .nvd-logactions button{flex:1}',
     '}'
   ].join('\n');
 
-  var dlg, bodyEl, gridEl, detailEl, playerEl, noteEl, moreEl, searchInput, subEl, pubInput, diagEl, diagLogEl, bannerEl;
+  var dlg, bodyEl, noteEl, bannerEl, searchRow, searchInput, subEl, pubInput;
+  var tabsEl, tabCatalog, tabLogs, logDot;
+  var viewGrid, viewDetail, viewWatch, viewLogs;
+  var gridEl, moreEl, detailEl, watchEl, logListEl, logBarEl;
+  var playerEl, audioBox, captionEl, stripEl;
   var hls = null;
+
   var state = {
-    view: 'grid',
-    page: 1,
-    hasMore: false,
-    busy: false,
-    query: '',
-    novel: null,
-    season: 1,
-    episode: null,
-    audio: 'dub',
-    audios: [],
-    playing: false,
-    site: null,
-    cfg: null,
-    logTimer: 0,
-    lastError: ''
+    view: 'grid', page: 1, hasMore: false, query: '', busy: false,
+    novel: null, season: 1, episode: null, audio: 'dub', audios: [],
+    site: null, cfg: null, retried: false,
+    logTimer: 0, logLoaded: false
   };
 
   function setNote(text, kind) {
-    if (!noteEl) return;
     noteEl.textContent = text || '';
     noteEl.className = 'nvd-note' + (kind ? ' ' + kind : '');
   }
+
+  /* ---------------- construção ---------------- */
 
   function build() {
     if (dlg) return;
@@ -193,10 +213,8 @@
 
     dlg = el('dialog', 'cfg');
     dlg.id = 'novelasDialog';
-
     var wrap = el('div', 'nvd-wrap');
 
-    // cabeçalho
     var head = el('div', 'nvd-head');
     var titleBox = el('div');
     titleBox.appendChild(el('h3', '', 'Novelas'));
@@ -222,64 +240,84 @@
     actions.appendChild(close);
     head.appendChild(actions);
 
-    // busca
-    var search = el('div', 'nvd-search');
-    search.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg>';
+    // Abas (admin): Catálogo x Logs. Ficam no topo, sem esconder nada no rodapé.
+    tabsEl = el('div', 'nvd-tabs admin-only');
+    tabCatalog = el('button', 'nvd-tab on');
+    tabCatalog.type = 'button';
+    tabCatalog.appendChild(document.createTextNode('Catálogo'));
+    tabCatalog.addEventListener('click', function () { selectTab('catalog'); });
+    tabLogs = el('button', 'nvd-tab');
+    tabLogs.type = 'button';
+    tabLogs.title = 'Ver o passo a passo da resolução (admin)';
+    tabLogs.appendChild(document.createTextNode('Logs'));
+    logDot = el('i', 'nvd-dot');
+    logDot.hidden = true;
+    tabLogs.appendChild(logDot);
+    tabLogs.addEventListener('click', function () { selectTab('logs'); });
+    tabsEl.appendChild(tabCatalog);
+    tabsEl.appendChild(tabLogs);
+
+    searchRow = el('div', 'nvd-search');
+    searchRow.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg>';
     searchInput = el('input');
     searchInput.type = 'search';
     searchInput.placeholder = 'Buscar novela…';
     searchInput.setAttribute('aria-label', 'Buscar novela');
-    search.appendChild(searchInput);
+    searchRow.appendChild(searchInput);
     var clear = el('button', '', '✕');
     clear.type = 'button';
     clear.setAttribute('aria-label', 'Limpar busca');
     clear.addEventListener('click', function () { searchInput.value = ''; searchInput.focus(); loadList(1); });
-    search.appendChild(clear);
+    searchRow.appendChild(clear);
 
-    // corpo
     bodyEl = el('div', 'nvd-body');
     noteEl = el('p', 'nvd-note');
     noteEl.setAttribute('role', 'status');
-    gridEl = el('div', 'nvd-grid');
-    moreEl = el('button', 'nvd-more', 'Carregar mais');
-    moreEl.type = 'button';
-    moreEl.hidden = true;
-    detailEl = el('div', 'nvd-detail');
-    detailEl.hidden = true;
-
     bannerEl = el('div', 'nvd-banner admin-only');
     bannerEl.hidden = true;
     bodyEl.appendChild(bannerEl);
     bodyEl.appendChild(noteEl);
-    bodyEl.appendChild(gridEl);
-    bodyEl.appendChild(moreEl);
-    bodyEl.appendChild(detailEl);
 
-    // logs (admin)
-    diagEl = el('details', 'diag admin-only');
-    var sum = el('summary', '', '🧾 Logs da aba Novelas (admin)');
-    var sumActions = el('span', 'diag-actions');
-    var refresh = el('button', 'ghost', '⟳ Atualizar');
-    refresh.type = 'button';
-    var clearLog = el('button', 'ghost', 'Limpar');
-    clearLog.type = 'button';
-    sumActions.appendChild(refresh);
-    sumActions.appendChild(clearLog);
-    sum.appendChild(sumActions);
-    diagEl.appendChild(sum);
-    diagLogEl = el('div', 'diag-log');
-    diagLogEl.textContent = 'Abra para carregar os últimos eventos.';
-    diagEl.appendChild(diagLogEl);
-    diagEl.addEventListener('toggle', function () { if (diagEl.open) { loadLog(); startLogTimer(); } else stopLogTimer(); });
-    refresh.addEventListener('click', loadLog);
-    clearLog.addEventListener('click', function () {
-      api('/api/admin/novelas/log/clear', { method: 'POST' }).then(function () { loadLog(); });
-    });
+    // grade
+    viewGrid = el('section', 'nvd-view nvd-scroll');
+    viewGrid.id = 'nvdViewGrid';
+    gridEl = el('div', 'nvd-grid');
+    moreEl = el('button', 'nvd-more', 'Carregar mais');
+    moreEl.type = 'button';
+    moreEl.hidden = true;
+    viewGrid.appendChild(gridEl);
+    viewGrid.appendChild(moreEl);
+
+    // novela
+    viewDetail = el('section', 'nvd-view nvd-scroll');
+    viewDetail.id = 'nvdViewDetail';
+    viewDetail.hidden = true;
+    detailEl = viewDetail;
+
+    // assistindo
+    viewWatch = el('section', 'nvd-view nvd-watch');
+    viewWatch.id = 'nvdViewWatch';
+    viewWatch.hidden = true;
+    watchEl = viewWatch;
+
+    // logs (tela cheia dentro do painel)
+    viewLogs = el('section', 'nvd-view nvd-logs');
+    viewLogs.id = 'nvdViewLogs';
+    viewLogs.hidden = true;
+    logBarEl = el('div', 'nvd-logbar');
+    logListEl = el('div', 'nvd-loglist');
+    viewLogs.appendChild(logBarEl);
+    viewLogs.appendChild(logListEl);
+
+    bodyEl.appendChild(viewGrid);
+    bodyEl.appendChild(viewDetail);
+    bodyEl.appendChild(viewWatch);
+    bodyEl.appendChild(viewLogs);
 
     wrap.appendChild(head);
-    wrap.appendChild(search);
+    wrap.appendChild(tabsEl);
+    wrap.appendChild(searchRow);
     wrap.appendChild(bodyEl);
-    wrap.appendChild(diagEl);
     dlg.appendChild(wrap);
     document.body.appendChild(dlg);
 
@@ -290,9 +328,7 @@
     searchInput.addEventListener('input', function () {
       clearTimeout(timer);
       var q = searchInput.value.trim();
-      timer = setTimeout(function () {
-        if (q) runSearch(q); else loadList(1);
-      }, 350);
+      timer = setTimeout(function () { if (q) runSearch(q); else loadList(1); }, 350);
     });
     searchInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
@@ -304,24 +340,42 @@
     moreEl.addEventListener('click', function () { loadList(state.page + 1); });
 
     if (isAdmin()) loadSiteState();
+    showView('grid');
   }
 
-  function paintBanner() {
-    if (!bannerEl) return;
-    var off = state.site && state.site.novelas && !state.site.novelas.on;
-    var noNode = state.cfg && state.cfg.admin && !state.cfg.node && !state.cfg.renderAllowed;
-    bannerEl.hidden = !off && !noNode;
-    bannerEl.textContent = '';
-    if (off) {
-      bannerEl.appendChild(el('span', '', '👀 Esta aba está visível só para você.'));
-      var b = el('button', 'ghost', 'Tornar pública');
-      b.type = 'button';
-      b.addEventListener('click', function () { pubInput.checked = true; togglePublic(); });
-      bannerEl.appendChild(b);
-      return;
+  function showView(name) {
+    var prev = state.view;
+    if (name !== 'logs') state.lastContent = name;
+    state.view = name;
+    viewGrid.hidden = name !== 'grid';
+    viewDetail.hidden = name !== 'detail';
+    viewWatch.hidden = name !== 'watch';
+    viewLogs.hidden = name !== 'logs';
+    searchRow.hidden = name !== 'grid';
+    if (name === 'logs' && prev === 'watch') {
+      // Vindo do player: pausa (não destrói), para voltar no mesmo ponto.
+      var v = document.getElementById('nvdVideo');
+      if (v && !v.paused) { try { v.pause(); } catch (e) { /* sem mídia */ } state.resumeOnReturn = true; }
+    } else if (name !== 'watch') {
+      stopPlayback();
     }
-    if (noNode && !off) {
-      bannerEl.appendChild(el('span', '', '⚠ Sem nó do AdFallback: os visitantes não conseguem tocar (só você, pelo Render).'));
+    if (tabsEl) {
+      tabCatalog.classList.toggle('on', name !== 'logs');
+      tabLogs.classList.toggle('on', name === 'logs');
+    }
+    if (name === 'logs') { startLogTimer(); loadLog(); }
+    else stopLogTimer();
+    if (bannerEl && state.site) paintBanner();
+  }
+
+  function selectTab(which) {
+    if (which === 'logs') { showView('logs'); return; }
+    var back = state.lastContent && state.lastContent !== 'logs' ? state.lastContent : 'grid';
+    showView(back);
+    if (back === 'watch' && state.resumeOnReturn) {
+      state.resumeOnReturn = false;
+      var v = document.getElementById('nvdVideo');
+      if (v && v.src) { v.play().catch(function () { /* usuário aperta play */ }); }
     }
   }
 
@@ -354,10 +408,9 @@
 
   function loadList(page) {
     state.query = '';
-    state.view = 'grid';
     state.page = page || 1;
     state.hasMore = false;
-    showGrid();
+    showView('grid');
     moreEl.hidden = true;
     setNote('Carregando novelas…');
     if (state.page === 1) skeletons(12);
@@ -366,7 +419,7 @@
       state.hasMore = !!d.hasMore;
       cards(d.items || [], state.page > 1);
       moreEl.hidden = !state.hasMore;
-      setNote((d.items || []).length ? '' : 'Nenhuma novela encontrada.');
+      setNote('');
       if (subEl) subEl.textContent = 'Catálogo · ' + (d.items || []).length + ' nesta página';
     }).catch(function (err) {
       gridEl.textContent = '';
@@ -376,9 +429,8 @@
 
   function runSearch(q) {
     state.query = q;
-    state.view = 'grid';
     state.hasMore = false;
-    showGrid();
+    showView('grid');
     moreEl.hidden = true;
     skeletons(8);
     setNote('Buscando…');
@@ -388,14 +440,6 @@
       setNote(items.length ? '' : 'Nada encontrado com "' + q + '".');
       if (subEl) subEl.textContent = 'Busca · ' + items.length + ' resultado(s)';
     }).catch(function (err) { gridEl.textContent = ''; setNote(err.message, 'err'); });
-  }
-
-  function showGrid() {
-    detailEl.hidden = true;
-    detailEl.textContent = '';
-    gridEl.hidden = false;
-    moreEl.hidden = !state.hasMore;
-    state.view = 'grid';
   }
 
   /* ---------------- novela ---------------- */
@@ -408,10 +452,9 @@
       state.episode = null;
       state.audios = [];
       state.audio = 'dub';
-      stopPlayback();
       renderDetail();
+      showView('detail');
       setNote('');
-      bodyEl.scrollTop = 0;
       if (subEl) subEl.textContent = d.title;
     }).catch(function (err) { setNote(err.message, 'err'); });
   }
@@ -419,19 +462,12 @@
   function renderDetail() {
     var d = state.novel;
     if (!d) return;
-    gridEl.hidden = true;
-    moreEl.hidden = true;
-    detailEl.hidden = false;
     detailEl.textContent = '';
 
     var back = el('button', 'nvd-back', '← Voltar para as novelas');
     back.type = 'button';
     back.addEventListener('click', function () {
-      stopPlayback();
-      detailEl.hidden = true;
-      detailEl.textContent = '';
-      gridEl.hidden = false;
-      moreEl.hidden = !state.hasMore;
+      showView('grid');
       if (subEl) subEl.textContent = state.query ? 'Busca · ' + state.query : 'Catálogo de novelas e episódios';
     });
     detailEl.appendChild(back);
@@ -445,7 +481,6 @@
     var chips = el('div', 'nvd-chips');
     chips.appendChild(el('span', 'nvd-chip', (d.totalEpisodes || 0) + ' episódio(s)'));
     chips.appendChild(el('span', 'nvd-chip', (d.seasons || []).length + ' temporada(s)'));
-    if (d.sinopse) chips.appendChild(el('span', 'nvd-chip', 'Sinopse'));
     info.appendChild(chips);
     if (d.sinopse) info.appendChild(el('p', 'nvd-syn', d.sinopse));
     hero.appendChild(info);
@@ -456,7 +491,7 @@
       d.seasons.forEach(function (s) {
         var b = el('button', state.season === s.season ? 'on' : '', 'Temporada ' + s.season);
         b.type = 'button';
-        b.addEventListener('click', function () { stopPlayback(); state.episode = null; state.season = s.season; renderDetail(); });
+        b.addEventListener('click', function () { state.episode = null; state.season = s.season; renderDetail(); });
         seasons.appendChild(b);
       });
       detailEl.appendChild(seasons);
@@ -467,24 +502,33 @@
     var list = (season && season.episodes) || [];
     if (!list.length) eps.appendChild(el('p', 'nvd-note', 'Nenhum episódio nesta temporada.'));
     list.forEach(function (ep) {
-      var b = el('button', state.episode === ep.episode ? 'on' : '', String(ep.episode));
+      var b = el('button', '', String(ep.episode));
       b.type = 'button';
       b.title = ep.title || ('Episódio ' + ep.episode);
       b.addEventListener('click', function () { play(ep.episode); });
       eps.appendChild(b);
     });
     detailEl.appendChild(eps);
+  }
 
-    playerEl = el('div', 'nvd-player');
-    playerEl.hidden = true;
-    var top = el('div', 'nvd-pl-top');
-    var plTitle = el('b', '', '');
-    plTitle.id = 'nvdPlTitle';
-    top.appendChild(plTitle);
-    var audios = el('div', 'nvd-audios');
-    audios.id = 'nvdAudios';
-    top.appendChild(audios);
-    playerEl.appendChild(top);
+  /* ---------------- assistindo ---------------- */
+
+  function buildWatch() {
+    watchEl.textContent = '';
+
+    var top = el('div', 'nvd-watch-top');
+    var back = el('button', 'nvd-back', '← Episódios');
+    back.type = 'button';
+    back.style.margin = '0';
+    back.addEventListener('click', function () { showView('detail'); });
+    top.appendChild(back);
+    var title = el('b', '');
+    title.id = 'nvdWatchTitle';
+    top.appendChild(title);
+    audioBox = el('div', 'nvd-audios');
+    audioBox.id = 'nvdAudios';
+    top.appendChild(audioBox);
+    watchEl.appendChild(top);
 
     var stage = el('div', 'nvd-stage');
     var video = el('video');
@@ -497,32 +541,58 @@
     spin.id = 'nvdSpin';
     spin.hidden = true;
     stage.appendChild(spin);
-    playerEl.appendChild(stage);
+    watchEl.appendChild(stage);
 
-    var plInfo = el('p', 'nvd-pl-info', '');
-    plInfo.id = 'nvdPlInfo';
-    playerEl.appendChild(plInfo);
-    detailEl.appendChild(playerEl);
+    captionEl = el('p', 'nvd-caption', '');
+    captionEl.id = 'nvdCaption';
+    watchEl.appendChild(captionEl);
+
+    stripEl = el('div', 'nvd-strip');
+    stripEl.id = 'nvdStrip';
+    watchEl.appendChild(stripEl);
   }
 
-  /* ---------------- player ---------------- */
+  function paintStrip() {
+    if (!stripEl) return;
+    stripEl.textContent = '';
+    var d = state.novel;
+    if (!d) return;
+    var season = (d.seasons || []).filter(function (s) { return s.season === state.season; })[0];
+    (season && season.episodes ? season.episodes : []).forEach(function (ep) {
+      var b = el('button', ep.episode === state.episode ? 'on' : '', String(ep.episode));
+      b.type = 'button';
+      b.title = ep.title || ('Episódio ' + ep.episode);
+      b.addEventListener('click', function () { play(ep.episode); });
+      stripEl.appendChild(b);
+    });
+    var active = stripEl.querySelector('button.on');
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
 
-  function videoEl() { return document.getElementById('nvdVideo'); }
-  function spinEl() { return document.getElementById('nvdSpin'); }
+  function paintAudios() {
+    if (!audioBox) return;
+    audioBox.textContent = '';
+    if (state.audios.length < 2) return;
+    state.audios.forEach(function (a) {
+      var b = el('button', a.type === (state.audio === 'orig' ? 2 : 1) ? 'on' : '', a.label);
+      b.type = 'button';
+      b.addEventListener('click', function () { state.audio = a.type === 2 ? 'orig' : 'dub'; play(state.episode); });
+      audioBox.appendChild(b);
+    });
+  }
 
   function setSpin(on, text) {
-    var spin = spinEl();
+    var spin = document.getElementById('nvdSpin');
     if (!spin) return;
     spin.hidden = !on;
-    if (on) {
-      spin.textContent = '';
-      spin.appendChild(el('i'));
-      spin.appendChild(el('div', '', text || 'Abrindo episódio…'));
-    }
+    if (!on) return;
+    spin.textContent = '';
+    spin.appendChild(el('i'));
+    spin.appendChild(el('div', '', text || 'Abrindo episódio…'));
   }
 
   function showError(text, detail, retry) {
-    var spin = spinEl();
+    var spin = document.getElementById('nvdSpin');
     if (!spin) return;
     spin.hidden = false;
     spin.textContent = '';
@@ -537,97 +607,85 @@
     spin.appendChild(box);
   }
 
-  function paintAudios() {
-    var box = document.getElementById('nvdAudios');
-    if (!box) return;
-    box.textContent = '';
-    if (state.audios.length < 2) return;
-    state.audios.forEach(function (a) {
-      var b = el('button', a.type === (state.audio === 'orig' ? 2 : 1) ? 'on' : '', a.label);
-      b.type = 'button';
-      b.addEventListener('click', function () {
-        state.audio = a.type === 2 ? 'orig' : 'dub';
-        if (state.episode) play(state.episode);
-      });
-      box.appendChild(b);
-    });
-  }
-
-  function play(episode) {
+  function play(episode, options) {
+    options = options || {};
     stopPlayback();
     state.episode = episode;
-    state.playing = true;
-    playerEl.hidden = false;
-    var d = state.novel;
-    document.getElementById('nvdPlTitle').textContent = 'Temporada ' + state.season + ' · Episódio ' + episode;
-    document.getElementById('nvdPlInfo').textContent = '';
-    var video = videoEl();
-    video.poster = (d && d.poster) || '';
+    state.retried = !!options.retry;
+    if (!viewWatch.firstChild) buildWatch();
+    showView('watch');
+    // showView('watch') não deve destruir o player que acabamos de criar
+    state.view = 'watch';
+    paintStrip();
+    document.getElementById('nvdWatchTitle').textContent = 'T' + state.season + ' · E' + episode;
+    if (captionEl) captionEl.textContent = '';
     paintAudios();
     setSpin(true, 'Abrindo episódio ' + episode + '…');
-    scrollToPlayer();
 
+    var d = state.novel;
     var url = '/api/novelas/stream?slug=' + encodeURIComponent(d.slug) + '&s=' + state.season + '&e=' + episode + '&audio=' + state.audio;
+    if (options.retry) url += '&nocache=1';
     api(url).then(function (out) {
       state.audios = out.audios || [];
+      state.lastVia = out.via || '';
+      try { state.lastUrlHost = new URL(out.url).host; } catch (e) { state.lastUrlHost = ''; }
       paintAudios();
-      document.getElementById('nvdPlInfo').textContent = (out.title ? out.title + ' · ' : '') + (out.audio || '');
+      if (captionEl) captionEl.textContent = (out.title ? out.title + ' · ' : '') + (out.audio || '');
       attach(out.url);
-      var buttons = detailEl.querySelectorAll('.nvd-eps button');
-      buttons.forEach(function (b) { b.classList.toggle('on', b.textContent === String(episode)); });
     }).catch(function (err) {
-      state.lastError = err.message;
-      var detail = isAdmin() && err.reason ? 'Detalhe (admin): ' + err.reason : '';
-      showError(err.message, detail, function () { play(episode); });
-      document.getElementById('nvdPlInfo').textContent = '';
-      report('abrir', err.message);
+      showError(err.message, isAdmin() && err.reason ? 'Detalhe (admin): ' + err.reason : '', function () { play(episode, { retry: true }); });
+      report('abrir', err.message + (err.reason ? ' | ' + err.reason : ''));
+      if (logDot) logDot.hidden = false;
     });
-  }
-
-  function scrollToPlayer() {
-    if (!playerEl || !bodyEl) return;
-    var delta = playerEl.getBoundingClientRect().top - bodyEl.getBoundingClientRect().top;
-    bodyEl.scrollTop = Math.max(0, bodyEl.scrollTop + delta - 8);
   }
 
   function attach(url) {
-    var video = videoEl();
+    var video = document.getElementById('nvdVideo');
     var Hls = window.Hls;
     if (Hls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, lowLatencyMode: false });
       hls.on(Hls.Events.ERROR, function (evt, data) {
         if (!data || !data.fatal) return;
         var why = data.details || data.type || 'erro';
-        document.getElementById('nvdPlInfo').textContent = '';
-        showError('Não consegui tocar este episódio agora.', isAdmin() ? 'Detalhe (admin): ' + why : '', function () { play(state.episode); });
+        // Erro de rede na playlist: tenta UMA vez de novo, sem cache (o nó/Render pode ter mudado).
+        if (!state.retried && /manifest|levelLoad|network/i.test(why)) {
+          report('player', why + ' (retry)');
+          play(state.episode, { retry: true });
+          return;
+        }
+        var diag = [why, state.lastVia ? 'via ' + state.lastVia : '', state.lastUrlHost || ''].filter(Boolean).join(' · ');
+        showError('Não consegui tocar este episódio agora.', isAdmin() ? 'Detalhe (admin): ' + diag : '', function () { play(state.episode, { retry: true }); });
         report('player', why);
+        if (logDot) logDot.hidden = false;
       });
       hls.on(Hls.Events.MANIFEST_PARSED, function () { setSpin(false); });
       hls.loadSource(url);
       hls.attachMedia(video);
       video.play().then(function () { setSpin(false); }).catch(function () {
         setSpin(false);
-        document.getElementById('nvdPlInfo').textContent = 'Toque no play para começar.';
+        if (captionEl) captionEl.textContent = 'Toque no play para começar.';
       });
-      setTimeout(function () { if (state.playing) setSpin(false); }, 12000);
+      setTimeout(function () {
+        var spin = document.getElementById('nvdSpin');
+        if (spin && !spin.querySelector('.nvd-errbox')) setSpin(false);
+      }, 12000);
       return;
     }
     video.src = url;
     video.play().then(function () { setSpin(false); }).catch(function () {
       setSpin(false);
-      document.getElementById('nvdPlInfo').textContent = 'Toque no play para começar.';
+      if (captionEl) captionEl.textContent = 'Toque no play para começar.';
     });
   }
 
   function stopPlayback() {
     if (hls) { try { hls.destroy(); } catch (e) { /* já morreu */ } hls = null; }
-    var video = videoEl();
+    var video = document.getElementById('nvdVideo');
     if (video) {
       try { video.pause(); } catch (e) { /* sem mídia */ }
       video.removeAttribute('src');
       try { video.load(); } catch (e) { /* sem mídia */ }
     }
-    state.playing = false;
     setSpin(false);
   }
 
@@ -636,11 +694,14 @@
     if (!d) return;
     api('/api/novelas/report', {
       method: 'POST',
-      body: JSON.stringify({ slug: d.slug, s: state.season, e: state.episode, stage: stage, message: String(message || '').slice(0, 180) })
+      body: JSON.stringify({
+        slug: d.slug, s: state.season, e: state.episode, stage: stage,
+        message: String(message || '').slice(0, 180), via: state.lastVia || ''
+      })
     }).catch(function () { /* relato é opcional */ });
   }
 
-  /* ---------------- admin: interruptor + logs ---------------- */
+  /* ---------------- admin ---------------- */
 
   function loadSiteState() {
     api('/api/site/admin').then(function (d) {
@@ -651,53 +712,92 @@
     }).catch(function () { /* sem admin: esconde o switch pelo CSS */ });
   }
 
+  function paintBanner() {
+    if (!bannerEl) return;
+    var off = state.site && state.site.novelas && !state.site.novelas.on;
+    var noNode = state.cfg && state.cfg.admin && !state.cfg.node && !state.cfg.renderAllowed;
+    bannerEl.hidden = state.view !== 'grid' || (!off && !noNode);
+    bannerEl.textContent = '';
+    if (off) {
+      bannerEl.appendChild(el('span', '', '👀 Esta aba está visível só para você.'));
+      var b = el('button', 'ghost', 'Tornar pública');
+      b.type = 'button';
+      b.addEventListener('click', function () { pubInput.checked = true; togglePublic(); });
+      bannerEl.appendChild(b);
+      return;
+    }
+    if (noNode && !off) bannerEl.appendChild(el('span', '', '⚠ Sem nó do AdFallback: os visitantes não conseguem tocar (só você, pelo Render).'));
+  }
+
   function togglePublic() {
     if (!state.site) { pubInput.checked = !pubInput.checked; setNote('Não consegui falar com o servidor.', 'err'); return; }
     var on = pubInput.checked;
-    var body = {
-      maintenance: state.site.maintenance,
-      moved: state.site.moved,
-      novelas: { on: on }
-    };
     pubInput.disabled = true;
-    api('/api/site/set', { method: 'POST', body: JSON.stringify(body) }).then(function (out) {
+    api('/api/site/set', {
+      method: 'POST',
+      body: JSON.stringify({ maintenance: state.site.maintenance, moved: state.site.moved, novelas: { on: on } })
+    }).then(function (out) {
       state.site = out;
       pubInput.checked = !!(out.novelas && out.novelas.on);
       if (subEl) subEl.textContent = pubInput.checked ? 'Pública · visível no menu' : 'Só admin · aba escondida dos visitantes';
       setNote(pubInput.checked ? 'Pronto: a aba Novelas agora aparece para os visitantes.' : 'Pronto: a aba Novelas está escondida para os visitantes.', 'ok');
       paintBanner();
-      if (bodyEl) bodyEl.scrollTop = 0;
     }).catch(function (err) {
       pubInput.checked = !on;
       setNote('Não consegui salvar: ' + err.message, 'err');
     }).then(function () { pubInput.disabled = false; });
   }
 
-  function logLine(item) {
-    var row = el('div');
-    row.appendChild(el('span', 't', new Date(item.t).toLocaleTimeString('pt-BR')));
-    row.appendChild(el('span', item.level, '[' + item.step + '] '));
-    row.appendChild(document.createTextNode(item.message));
-    return row;
+  /* ---------------- logs ---------------- */
+
+
+
+  function paintLogBar(d) {
+    logBarEl.textContent = '';
+    var chips = [
+      { text: d.node ? 'nó do AdFallback: ativo' : 'nó do AdFallback: desligado', on: !!d.node },
+      { text: d.renderAllowed ? 'vídeo no Render: liberado' : 'vídeo no Render: bloqueado', on: !!d.renderAllowed }
+    ];
+    if (d.rateLimit && d.rateLimit.seconds > 0) chips.push({ text: 'pausa da origem: ' + d.rateLimit.seconds + 's', on: false, warn: true });
+    chips.forEach(function (c) {
+      var chip = el('span', 'nvd-chip' + (c.on ? ' on' : ''), c.text);
+      if (c.warn) chip.style.color = 'var(--warn)';
+      logBarEl.appendChild(chip);
+    });
+    var acts = el('div', 'nvd-logactions');
+    var refresh = el('button', 'ghost', '⟳ Atualizar');
+    refresh.type = 'button';
+    refresh.addEventListener('click', loadLog);
+    acts.appendChild(refresh);
+    var clear = el('button', 'ghost', 'Limpar');
+    clear.type = 'button';
+    clear.addEventListener('click', function () { api('/api/admin/novelas/log/clear', { method: 'POST' }).then(loadLog); });
+    acts.appendChild(clear);
+    logBarEl.appendChild(acts);
   }
 
   function loadLog() {
-    if (!diagLogEl) return;
     api('/api/admin/novelas/log?limit=150').then(function (d) {
-      diagLogEl.textContent = '';
-      if (d.rateLimit && d.rateLimit.seconds > 0) {
-        var warn = el('div', 'warn', '⏳ o site de origem pediu pausa: faltam ' + d.rateLimit.seconds + 's');
-        diagLogEl.appendChild(warn);
-      }
+      logListEl.textContent = '';
+      paintLogBar({ node: state.cfg && state.cfg.node, renderAllowed: state.cfg && state.cfg.renderAllowed, rateLimit: d.rateLimit });
       var items = (d.items || []).slice().reverse();
-      if (!items.length) { diagLogEl.textContent = 'Nada registrado ainda. Abra um episódio.'; return; }
-      items.forEach(function (item) { diagLogEl.appendChild(logLine(item)); });
-    }).catch(function (err) { diagLogEl.textContent = 'Não consegui ler os logs: ' + err.message; });
+      var hasProblem = items.slice(0, 40).some(function (i) { return i.level === 'err' || i.level === 'warn'; });
+      if (logDot) logDot.hidden = !hasProblem || state.view === 'logs';
+      if (!items.length) { logListEl.textContent = 'Nada registrado ainda. Abra um episódio para ver os passos aqui.'; return; }
+      items.forEach(function (item) {
+        var row = el('div');
+        row.appendChild(el('span', 't', new Date(item.t).toLocaleTimeString('pt-BR')));
+        row.appendChild(el('span', item.level, '[' + item.step + '] '));
+        row.appendChild(document.createTextNode(item.message));
+        logListEl.appendChild(row);
+      });
+      logListEl.scrollTop = 0;
+    }).catch(function (err) { logListEl.textContent = 'Não consegui ler os logs: ' + err.message; });
   }
 
   function startLogTimer() {
     stopLogTimer();
-    state.logTimer = setInterval(function () { if (dlg.open && diagEl.open) loadLog(); }, 5000);
+    state.logTimer = setInterval(function () { if (dlg.open && state.view === 'logs') loadLog(); }, 4000);
   }
 
   function stopLogTimer() {
@@ -711,6 +811,7 @@
     if (!dlg.open) dlg.showModal();
     if (!gridEl.querySelector('.nvd-card') && !gridEl.querySelector('.nvd-skel')) loadList(1);
     if (isAdmin() && !state.site) loadSiteState();
+    if (isAdmin()) loadLog(); // já calcula o pontinho de erro na aba Logs
   }
 
   function makeButton() {

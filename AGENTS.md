@@ -443,17 +443,27 @@ não por conta. Três defesas: (1) o master resolvido fica **6 h** em cache (a U
 testamos que a mídia resolvida por lá toca normalmente no navegador (não é presa ao IP). Se o relay também
 falhar, a fonte pausa 5 min e a API responde 429 com `retryAfter`.
 
+**Entrega com conferência:** antes de devolver a URL do nó, o servidor confere a playlist
+(`novelasflix.checkPlaylist`): se o nó estiver de pé mas devolver erro/challenge para aquela mídia, cai
+para o Render em vez de entregar um link que o hls.js vai recusar (`manifestLoadError`). O mesmo acontece
+quando a página é https e o nó é http (mixed content — o navegador bloqueia). No navegador, erro fatal de
+rede na playlist dispara **uma** nova tentativa com `?nocache=1` (limpa o cache do episódio e o prepare).
+
 **Logs (admin):** `lib/novelasLog.js` guarda os últimos 400 eventos em memória (passo, tempo, relay, nó,
 erros, relatos do navegador). `GET /api/admin/novelas/log` / `POST /api/admin/novelas/log/clear` exigem a
-senha; `POST /api/novelas/report` recebe o que só o navegador sabe (erro do player, vídeo que não começou),
-com teto de 60/hora por IP. No painel, o `<details class="diag">` "Logs da aba Novelas" atualiza a cada 5 s.
+senha; `POST /api/novelas/report` recebe o que só o navegador sabe (erro do player, vídeo que não começou,
+`via`), com teto de 60/hora por IP. No painel são **abas no topo** ("Catálogo" e "Logs", só admin): a aba Logs ocupa o
+painel inteiro, com chips de estado (nó/Render/pausa), atualização a cada 4 s, Atualizar e Limpar, e um
+ponto vermelho na aba quando há erro/aviso. Ao abrir os logs com o vídeo tocando, o vídeo pausa (não é
+destruído) e volta no mesmo ponto ao clicar em Catálogo.
 
-Front em `public/novelas.js` (o `index.html` só ganhou `<script src="/novelas.js">`): grade com
-esqueletos de carregamento, busca com debounce, hero com sinopse, temporadas, episódios numerados e
-player 16:9 com hls.js, além de "Tentar de novo" no erro. **O interruptor público fica no cabeçalho do
-próprio painel** ("Pública", com subtítulo "Só admin · aba escondida dos visitantes" e um banner
-"Tornar pública" quando está desligada) — e continua em Site → "Aba Novelas". Ao fechar o diálogo o hls
-é destruído. Texto do site entra sempre por `textContent`.
+Front em `public/novelas.js` (o `index.html` só ganhou `<script src="/novelas.js">`): **três telas** —
+grade (esqueletos, busca com debounce), novela (hero + sinopse + temporadas + episódios) e **"assistindo"**
+(player ocupando a tela, faixa de episódios embaixo) — clicar no episódio troca de tela e o vídeo já
+aparece inteiro, sem rolar. Erro mostra "Tentar de novo"; fecha o diálogo e o hls é destruído.
+**O interruptor público fica no cabeçalho do próprio painel** ("Pública", com subtítulo de estado e banner
+"Tornar pública" na grade quando está desligada) — e continua em Site → "Aba Novelas". Texto do site entra
+sempre por `textContent`.
 
 ## Cascata em paralelo (abrir o vídeo o mais rápido possível)
 
