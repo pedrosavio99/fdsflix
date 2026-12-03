@@ -329,6 +329,9 @@
     api('/api/dublados/web?id=' + (data.id || 0) + '&title=' + encodeURIComponent(title) + '&year=' + (data.year || ''))
       .then(function (d) {
         var list = d.items || [];
+        var haveRc = document.querySelectorAll('#dubServers button').length > 0;
+        // O RedeCanais já tem a seção dele acima; aqui só entram as OUTRAS fontes.
+        if (haveRc) list = list.filter(function (s) { return s.site !== 'redecanais'; });
         var titleEl = document.getElementById('dubWebTitle');
         var box = document.getElementById('dubWebServers');
         if (!box) return;
