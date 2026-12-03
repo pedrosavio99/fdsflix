@@ -134,3 +134,16 @@ test('site: a aba Dublados só liga com true', () => {
   assert.equal(site.normalize({ dublados: { on: true } }, 1).dublados.on, true);
   assert.equal(site.normalize({ dublados: { on: 'true' } }, 1).dublados.on, false, 'só boolean true');
 });
+
+test('websearch: lê as abas dublado/legendado (data-url) das páginas de filme', () => {
+  const ws = require('../lib/websearch');
+  const html = '<div class="canal-opcoes" id="canais-dublado">' +
+    '<button class="btn-canal" data-url="https://plenoflu.com/movie/tt1">Canal 1</button></div>' +
+    '<div class="canal-opcoes" id="canais-legendado">' +
+    '<button class="btn-canal" data-url="https://vaiquecol.com/embed2/tt1">Canal 1</button></div>';
+  const page = ws.probeHtml(html, 'https://seriesflixpro.com/filmes/assistir-x-online');
+  assert.equal(page.options.length, 2);
+  assert.equal(page.options[0].url, 'https://plenoflu.com/movie/tt1');
+  assert.equal(page.options[0].audio, 'dublado');
+  assert.equal(page.options[1].audio, 'legendado');
+});

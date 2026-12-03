@@ -493,6 +493,14 @@ desligada. Código: `lib/dublados.js` (resolução), `lib/tmdbLite.js` (catálog
   `data-nume` → API do tema Dooplay `/wp-json/dooplayer/v1/<post>/movie/<n>` (250 ms entre chamadas, cache
   de 10 min) → 6 `embed_url`, todos por id do TMDB; o 6º é `vidsrc.sh/embed/movie/<id>?ds_lang=pob,pt,en`
   (dublado).
+- **Limite da API**: o Dooplay responde 429/"error code: 1015" quando leva rajada (cinco filmes em um
+  minuto já estoura). `serversOf` agora tem ritmo global de 800 ms, uma segunda tentativa após 2,5 s e,
+  se insistir, pausa de 3 min (`apiLimitedUntil`) — era isso que deixava a aba "sem servidores".
+- **Outras fontes** (`/api/dublados/web`): busca "assistir <título> online grátis dublado" no
+  DuckDuckGo/Bing (`lib/websearch.js`), sonda as páginas e lê os `data-url` das abas
+  `#canais-dublado`/`#canais-legendado` (padrão Seriesflix: plenoflu, vaiquecol…) e `data-tipo/data-url`
+  soltos, além de iframe e `.m3u8/.mp4`. O painel mostra "Outras fontes (N)" mesmo quando o RedeCanais
+  falha; clique abre o embed (ou `<video>` + hls.js quando é mídia direta).
 - **Por que embed e não extração**: os seis players bloqueiam extração server-side — SuperFlix
   (`superflixapi.boats`) responde Turnstile; `mgeb.lat|space` entrega um HLS cujo proxy `hls.php`
   devolve **HTML no lugar da playlist** (token decodifica para página); `myembed.biz` não tem player;

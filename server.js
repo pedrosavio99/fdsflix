@@ -1590,6 +1590,21 @@ app.get('/api/dublados/list', requireApiKey, requireDublados, async (req, res) =
   } catch (err) { res.status(502).json({ error: 'Não consegui listar os filmes agora.' }); }
 });
 
+app.get('/api/dublados/web', requireApiKey, requireDublados, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const id = Number(req.query.id) || 0;
+  const title = String(req.query.title || '').slice(0, 120);
+  const year = Number(req.query.year) || 0;
+  if (!title) return res.status(400).json({ error: 'Sem título para buscar.' });
+  try {
+    const items = await dublados.webSources({ id, title, year });
+    res.json({ ok: true, items });
+  } catch (err) {
+    novelasLog.err('dub', err.message);
+    res.status(502).json({ error: 'A busca de outras fontes falhou agora.' });
+  }
+});
+
 app.get('/api/dublados/servers', requireApiKey, requireDublados, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const id = Number(req.query.id) || 0;

@@ -153,9 +153,10 @@ seção "Novelas".
 ## Dublados (aba em teste, ligada pelo admin)
 
 Aba **Dublados** com os populares do TMDB (busque por nome ou **cole o link** de um filme do RedeCanais); ao abrir, o servidor procura
-(slug + API do Dooplay) e lista os 6 servidores, com o `vidsrc.sh` marcado como dublado. Hoje os
-players tocam no **iframe do site de origem** — os seis bloqueiam extração (Turnstile, auth, token
-preso ao IP e proxy HLS devolvendo HTML). Fica **desligada** para os visitantes até você ligar em
+(slug + API do Dooplay) e lista os 6 servidores, com o `vidsrc.sh` marcado como dublado. Quando o RedeCanais limita a API, a aba ainda busca **outras fontes na web**
+("assistir <título> online grátis dublado") e lista os canais dublados/legendados de outros sites.
+Hoje os players tocam no **iframe da origem** — os seis do RedeCanais bloqueiam extração (Turnstile,
+auth, token preso ao IP e proxy HLS devolvendo HTML). Fica **desligada** para os visitantes até você ligar em
 **Site → "Aba Dublados"**. Detalhes e o porquê de cada bloqueio: `AGENTS.md`, seção "Dublados".
 
 ## Como rodar

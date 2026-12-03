@@ -88,6 +88,7 @@
     '#dubladosDialog .dub-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}',
     '#dubladosDialog .dub-chip{font-size:.72rem;padding:3px 9px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line);color:var(--muted)}',
     '#dubladosDialog .dub-chip.dub{color:#fff;background:rgba(53,208,127,.16);border-color:rgba(53,208,127,.5)}',
+    '#dubladosDialog .dub-sectitle{margin:14px 0 4px;font-size:.82rem;color:var(--muted)}',
     '#dubladosDialog .dub-servers{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}',
     '#dubladosDialog .dub-servers button{padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:.82rem}',
     '#dubladosDialog .dub-servers button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}',
@@ -295,9 +296,17 @@
     hero.appendChild(info);
     detailEl.appendChild(hero);
 
+    detailEl.appendChild(el('div', 'dub-sectitle', 'RedeCanais'));
     var serversBox = el('div', 'dub-servers');
     serversBox.id = 'dubServers';
     detailEl.appendChild(serversBox);
+
+    var webTitle = el('div', 'dub-sectitle', 'Outras fontes (busca na web)…');
+    webTitle.id = 'dubWebTitle';
+    detailEl.appendChild(webTitle);
+    var webBox = el('div', 'dub-servers');
+    webBox.id = 'dubWebServers';
+    detailEl.appendChild(webBox);
 
     frameBox = el('div', 'dub-frame');
     frameBox.appendChild(el('div', 'dub-wait', 'Escolha um servidor acima'));
@@ -311,6 +320,64 @@
       serversBox.appendChild(b);
     });
     if (!(data.servers || []).length) setNote('O RedeCanais não devolveu servidores para este filme.', 'err');
+    loadWeb(data);
+  }
+
+  function loadWeb(data) {
+    var title = String(data.title || '').replace(/\s*\(\d{4}\)\s*$/, '');
+    if (!title) return;
+    api('/api/dublados/web?id=' + (data.id || 0) + '&title=' + encodeURIComponent(title) + '&year=' + (data.year || ''))
+      .then(function (d) {
+        var list = d.items || [];
+        var titleEl = document.getElementById('dubWebTitle');
+        var box = document.getElementById('dubWebServers');
+        if (!box) return;
+        if (!list.length) { if (titleEl) titleEl.textContent = 'Outras fontes: nenhuma encontrada'; return; }
+        if (titleEl) titleEl.textContent = 'Outras fontes (' + list.length + ')';
+        list.forEach(function (src) {
+          var label = (src.site || 'fonte') + ' · ' + (src.label || 'Canal') + (src.audio ? ' · ' + src.audio : '');
+          var b = el('button', src.audio === 'dublado' ? 'dub-src-dub' : '', label);
+          b.type = 'button';
+          b.title = src.url;
+          b.addEventListener('click', function () { playSource(src, b); });
+          box.appendChild(b);
+        });
+      })
+      .catch(function () {
+        var titleEl = document.getElementById('dubWebTitle');
+        if (titleEl) titleEl.textContent = 'Outras fontes: busca indisponível agora';
+      });
+  }
+
+  function playSource(src, btn) {
+    Array.prototype.forEach.call(detailEl.querySelectorAll('.dub-servers button'), function (b) { b.classList.remove('on'); });
+    if (btn) btn.classList.add('on');
+    frameBox.textContent = '';
+    if (src.kind === 'media' || /\.(mp4|m3u8)(\?|$)/i.test(src.url)) {
+      var video = el('video');
+      video.controls = true;
+      video.playsInline = true;
+      video.style.cssText = 'width:100%;height:100%;background:#000';
+      frameBox.appendChild(video);
+      if (/\.m3u8(\?|$)/i.test(src.url) && window.Hls && window.Hls.isSupported()) {
+        var h = new window.Hls();
+        h.loadSource(src.url);
+        h.attachMedia(video);
+      } else {
+        video.src = src.url;
+      }
+      video.play().catch(function () {});
+      setNote('Tocando direto de ' + (src.site || 'fonte'));
+      return;
+    }
+    var frame = el('iframe');
+    frame.src = src.url;
+    frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
+    frame.setAttribute('allowfullscreen', '');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.setAttribute('title', src.site || 'fonte');
+    frameBox.appendChild(frame);
+    setNote('Abrindo ' + (src.site || 'fonte') + '…');
   }
 
   function openMovie(item) {
@@ -324,6 +391,7 @@
     api('/api/dublados/servers?id=' + item.id + '&title=' + encodeURIComponent(item.title) + '&year=' + (item.year || ''))
       .then(function (d) {
         showFilm({
+          id: item.id,
           title: d.title || item.title,
           year: d.year || item.year,
           poster: item.poster,
@@ -332,11 +400,11 @@
         });
       })
       .catch(function (err) {
-        setNote(err.message, 'err');
-        detailEl.hidden = true;
-        detailEl.textContent = '';
-        gridEl.hidden = false;
-        moreEl.hidden = !state.hasMore;
+        showFilm({
+          title: item.title, year: item.year, poster: item.poster, overview: item.overview,
+          id: item.id, servers: []
+        });
+        setNote(err.message + ' Buscando outras fontes…', 'err');
       });
   }
 
