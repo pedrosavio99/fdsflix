@@ -1814,7 +1814,11 @@ SUPABASE_SECRET_KEY=sb_secret_...</pre>
 <script src="/tokyo.js"></script>
 <script src="/novelas.js"></script>
 <script src="/dublados.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/webtorrent@2.5.0/webtorrent.min.js" defer></script>
+<script type="module">
+  // O bundle do WebTorrent 2.x é ESM: importa e publica o global que torplayer/torrents/dublados usam.
+  import WebTorrent from '/vendor/webtorrent.min.js';
+  window.WebTorrent = WebTorrent;
+</script>
 <script src="/torplayer.js"></script>
 <script src="/torsubs.js"></script>
 <script src="/torfallback.js"></script>

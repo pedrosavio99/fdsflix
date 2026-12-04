@@ -376,10 +376,6 @@
           row.appendChild(meta);
           var acts = el('div');
           acts.style.cssText = 'display:flex;gap:6px;margin-top:2px';
-          var play = el('button', 'ghost', '▶ tocar no navegador');
-          play.type = 'button';
-          play.addEventListener('click', function () { playTorrent(item); });
-          acts.appendChild(play);
           var copy = el('button', 'ghost', 'copiar magnet');
           copy.type = 'button';
           copy.addEventListener('click', function () {
@@ -389,7 +385,7 @@
           row.appendChild(acts);
           box.appendChild(row);
         });
-        setNote('Torrent dublado: baixa no navegador por P2P (quanto mais seeds, melhor).');
+        setNote('Torrent dublado: copie o magnet e abra no seu app de torrent (WebTorrent no navegador só vê peers WebRTC — quase nenhum seed comum).');
       })
       .catch(function (err) { box.textContent = ''; box.appendChild(el('span', 'dub-chip', err.message)); })
       .then(function () { btn.disabled = false; btn.textContent = '🔎 Buscar torrents dublados'; });
@@ -412,20 +408,26 @@
       var files = (torrent.files || []).filter(function (f) { return /\.(mp4|webm|m4v)$/i.test(f.name); });
       var file = files.sort(function (a, b) { return (b.length || 0) - (a.length || 0); })[0];
       if (!file) { setNote('O torrent não tem arquivo MP4/WebM tocável no navegador.', 'err'); return; }
-      setNote('Baixando ' + file.name + ' por P2P…');
-      status.textContent = 'Baixando ' + file.name + '…';
-      file.getBlobURL(function (err, url) {
-        if (err) { setNote('Falha no torrent: ' + (err.message || err), 'err'); return; }
-        frameBox.textContent = '';
-        var video = el('video');
-        video.controls = true;
-        video.playsInline = true;
-        video.style.cssText = 'width:100%;height:100%;background:#000';
-        video.src = url;
-        frameBox.appendChild(video);
-        video.play().catch(function () {});
-        setNote('Tocando ' + file.name + ' (P2P).');
-      });
+      setNote('Abrindo ' + file.name + ' por P2P (streaming)…');
+      status.textContent = 'Conectando e baixando o começo de ' + file.name + '…';
+      frameBox.textContent = '';
+      var video = el('video');
+      video.controls = true;
+      video.playsInline = true;
+      video.style.cssText = 'width:100%;height:100%;background:#000';
+      frameBox.appendChild(video);
+      try {
+        // v2.5: streamTo toca enquanto baixa (não espera o arquivo inteiro).
+        file.streamTo(video);
+      } catch (err) {
+        file.getBlobURL(function (e2, url) {
+          if (e2) { setNote('Falha no torrent: ' + (e2.message || e2), 'err'); return; }
+          video.src = url;
+        });
+      }
+      video.addEventListener('playing', function () { setNote('Tocando ' + file.name + ' (P2P).'); });
+      video.play().catch(function () {});
+      setNote('Tocando ' + file.name + ' (P2P, quanto mais seeds melhor).');
     });
   }
 
