@@ -1619,8 +1619,16 @@ app.get('/api/dublados/stream', requireApiKey, requireDublados, async (req, res)
       options: info.options
     });
   } catch (err) {
-    novelasLog.err('dub', `vidsrc ${id}: ${err.message}`);
-    res.status(502).json({ error: 'Não consegui extrair o vídeo desta fonte agora.', reason: admin ? err.message : undefined });
+    const msg = String(err.message || '');
+    novelasLog.err('dub', `vidsrc ${id}: ${msg}`);
+    // Gate de datacenter: o servidor não é o navegador do dono. Só um IP residencial resolve.
+    if (/turnstile|gate de ip|apiToken não emitido/i.test(msg)) {
+      return res.status(502).json({
+        error: 'Não consegui extrair: o servidor está saindo por IP de datacenter (Turnstile do Vidsrc).',
+        reason: admin ? 'Rode o servidor na sua máquina (IP residencial, sem VPN) ou ligue o relay residencial. No Render a extração não passa.' : undefined
+      });
+    }
+    res.status(502).json({ error: 'Não consegui extrair o vídeo desta fonte agora.', reason: admin ? msg : undefined });
   }
 });
 

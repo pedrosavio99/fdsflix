@@ -314,6 +314,16 @@
     serversBox.id = 'dubServers';
     detailEl.appendChild(serversBox);
 
+    // Torrents: o fallback do projeto. Trackers PT-BR indexam releases "Dublado".
+    detailEl.appendChild(el('div', 'dub-sectitle', 'Torrent dublado (P2P — não usa nuvem)'));
+    var torBox = el('div', 'dub-servers');
+    torBox.id = 'dubTorrents';
+    var torBtn = el('button', '', '🔎 Buscar torrents dublados');
+    torBtn.type = 'button';
+    torBtn.addEventListener('click', function () { loadTorrents(data, torBtn, torBox); });
+    torBox.appendChild(torBtn);
+    detailEl.appendChild(torBox);
+
     var webTitle = el('div', 'dub-sectitle', 'Outras fontes (busca na web)…');
     webTitle.id = 'dubWebTitle';
     detailEl.appendChild(webTitle);
@@ -334,6 +344,89 @@
     });
     if (!(data.servers || []).length) setNote('O RedeCanais não devolveu servidores para este filme.', 'err');
     loadWeb(data);
+  }
+
+  function fmtSize(n) {
+    const v = Number(n) || 0;
+    if (!v) return '';
+    if (v > 1024 * 1024 * 1024) return (v / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
+    return Math.round(v / (1024 * 1024)) + ' MB';
+  }
+
+  function loadTorrents(data, btn, box) {
+    btn.disabled = true;
+    btn.textContent = 'Procurando nos trackers…';
+    api('/api/admin/torrents?title=' + encodeURIComponent(data.title || '') +
+        '&year=' + (data.year || '') + '&type=movie&limit=20')
+      .then(function (out) {
+        box.textContent = '';
+        var list = (out.results || []).filter(function (r) { return r.audio === 'dub' || r.audio === 'dual'; });
+        if (!list.length) {
+          box.appendChild(el('span', 'dub-chip', 'Nenhum torrent dublado agora'));
+          return;
+        }
+        list.slice(0, 8).forEach(function (item) {
+          var row = el('div');
+          row.style.cssText = 'display:flex;flex-direction:column;gap:4px;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel-2)';
+          var head = el('div', '', '[' + (item.audio || 'dub') + '/' + (item.quality || 'auto') + '] ' + (item.title || ''));
+          head.style.cssText = 'font-size:.78rem;line-height:1.3';
+          row.appendChild(head);
+          var meta = el('div', '', (item.seeds || 0) + ' seeds · ' + fmtSize(item.size) + (item.source ? ' · ' + item.source : ''));
+          meta.style.cssText = 'font-size:.72rem;color:var(--muted)';
+          row.appendChild(meta);
+          var acts = el('div');
+          acts.style.cssText = 'display:flex;gap:6px;margin-top:2px';
+          var play = el('button', 'ghost', '▶ tocar no navegador');
+          play.type = 'button';
+          play.addEventListener('click', function () { playTorrent(item); });
+          acts.appendChild(play);
+          var copy = el('button', 'ghost', 'copiar magnet');
+          copy.type = 'button';
+          copy.addEventListener('click', function () {
+            try { navigator.clipboard.writeText(item.magnet || item.torrent || ''); copy.textContent = 'copiado!'; } catch (e) { /* sem clipboard */ }
+          });
+          acts.appendChild(copy);
+          row.appendChild(acts);
+          box.appendChild(row);
+        });
+        setNote('Torrent dublado: baixa no navegador por P2P (quanto mais seeds, melhor).');
+      })
+      .catch(function (err) { box.textContent = ''; box.appendChild(el('span', 'dub-chip', err.message)); })
+      .then(function () { btn.disabled = false; btn.textContent = '🔎 Buscar torrents dublados'; });
+  }
+
+  function playTorrent(item) {
+    if (!window.WebTorrent) {
+      setNote('O WebTorrent não carregou (CDN). Use "copiar magnet" e abra no seu app de torrent.', 'err');
+      return;
+    }
+    var src = item.magnet || item.torrent;
+    if (!src) { setNote('Torrent sem link.', 'err'); return; }
+    setNote('Conectando aos peers (WebTorrent)…');
+    frameBox.textContent = '';
+    var status = el('div', 'dub-wait', 'Conectando…');
+    frameBox.appendChild(status);
+    var wt = new window.WebTorrent();
+    wt.on('error', function (e) { setNote('Torrent: ' + (e && e.message ? e.message : e), 'err'); });
+    wt.add(src, { announce: ['wss://tracker.webtorrent.dev', 'wss://tracker.openwebtorrent.com', 'wss://tracker.files.fm:7073/announce'] }, function (torrent) {
+      var files = (torrent.files || []).filter(function (f) { return /\.(mp4|webm|m4v)$/i.test(f.name); });
+      var file = files.sort(function (a, b) { return (b.length || 0) - (a.length || 0); })[0];
+      if (!file) { setNote('O torrent não tem arquivo MP4/WebM tocável no navegador.', 'err'); return; }
+      setNote('Baixando ' + file.name + ' por P2P…');
+      status.textContent = 'Baixando ' + file.name + '…';
+      file.getBlobURL(function (err, url) {
+        if (err) { setNote('Falha no torrent: ' + (err.message || err), 'err'); return; }
+        frameBox.textContent = '';
+        var video = el('video');
+        video.controls = true;
+        video.playsInline = true;
+        video.style.cssText = 'width:100%;height:100%;background:#000';
+        video.src = url;
+        frameBox.appendChild(video);
+        video.play().catch(function () {});
+        setNote('Tocando ' + file.name + ' (P2P).');
+      });
+    });
   }
 
   function loadWeb(data) {
@@ -383,7 +476,7 @@
       .catch(function (err) {
         setNote(err.message, 'err');
         var w = document.getElementById('dubWait');
-        if (w) w.textContent = 'Não consegui extrair agora. Use um dos players abaixo.';
+        if (w) w.textContent = (err.reason || err.message) + ' — use um dos players abaixo enquanto isso.';
       });
   }
 

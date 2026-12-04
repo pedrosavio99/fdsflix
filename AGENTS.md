@@ -517,6 +517,11 @@ desligada. Código: `lib/dublados.js` (resolução), `lib/tmdbLite.js` (catálog
   **MPEG-TS de verdade** (começam com 0x47) — não confie no MIME, o hls.js toca. Testado tocando:
   `readyState 4` e `currentTime` andando em Megamente e Duna. Como passa pelo servidor, o vídeo gasta a
   banda dele: local é de graça; no Render é admin-only (5 GB) — o modo "0 byte" exigiria o relay do IP.
+- **Torrent dublado (fallback do projeto, funciona no Render)**: o painel chama
+  `/api/admin/torrents` (o mesmo `lib/torrentSearch` do "Torrents" do admin) e lista só `audio==='dub'|'dual'`.
+  Testado: "Megamente" devolve 7 releases PT-BR dublados (720p/1080p/DVDRip). "Tocar no navegador" usa
+  WebTorrent (P2P, 0 byte no servidor) via `file.getBlobURL` — depende do script do CDN e de seeds (2-3
+  nesse título); "copiar magnet" é a saída quando o WebTorrent não carrega.
 - **Embeds (alternativa)**: os seis players bloqueiam extração server-side — SuperFlix
   (`superflixapi.boats`) responde Turnstile; `mgeb.lat|space` entrega um HLS cujo proxy `hls.php`
   devolve **HTML no lugar da playlist** (token decodifica para página); `myembed.biz` não tem player;
