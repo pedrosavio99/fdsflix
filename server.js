@@ -1590,6 +1590,42 @@ app.get('/api/dublados/list', requireApiKey, requireDublados, async (req, res) =
   } catch (err) { res.status(502).json({ error: 'Não consegui listar os filmes agora.' }); }
 });
 
+// Extração do player do Vidsrc (o servidor 6 do redecanais): devolve a playlist assinada e
+// entrega os bytes pelo proxy do Render (o token é preso ao IP de quem resolveu).
+app.get('/api/dublados/stream', requireApiKey, requireDublados, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const id = Number(req.query.id) || 0;
+  const option = Number(req.query.opt) || 0;
+  const admin = statsKeyOK(req);
+  if (!id) return res.status(400).json({ error: 'Filme sem id.' });
+  try {
+    const info = await dublados.extractStream(id, option);
+    const probe = await fetch(info.url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0', Accept: '*/*', Referer: info.referer },
+      signal: AbortSignal.timeout(12000)
+    }).catch(() => null);
+    const text = probe && probe.ok ? (await probe.text()).slice(0, 120) : '';
+    if (!probe || !probe.ok || !/^#EXTM3U/.test(text.trim())) {
+      novelasLog.warn('dub', `vidsrc ${id}: playlist não abriu (HTTP ${probe ? probe.status : 0})`);
+      return res.status(502).json({ error: 'A playlist extraída não abriu agora.' });
+    }
+    const token = novelasMedia.register(info.url, info.referer, { renderOk: true });
+    novelasLog.info('dub', `vidsrc ${id}: tocando pelo proxy do fdsFlix`);
+    res.json({
+      ok: true,
+      mode: 'hls',
+      url: absoluteUrl(req, `/api/dublados/media?t=${encodeURIComponent(token)}`),
+      title: info.title,
+      options: info.options
+    });
+  } catch (err) {
+    novelasLog.err('dub', `vidsrc ${id}: ${err.message}`);
+    res.status(502).json({ error: 'Não consegui extrair o vídeo desta fonte agora.', reason: admin ? err.message : undefined });
+  }
+});
+
+app.get('/api/dublados/media', (req, res) => novelasMedia.serve(req, res));
+
 app.get('/api/dublados/web', requireApiKey, requireDublados, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const id = Number(req.query.id) || 0;
@@ -1615,7 +1651,7 @@ app.get('/api/dublados/servers', requireApiKey, requireDublados, async (req, res
     const out = link ? await dublados.resolveUrl(link) : await dublados.resolve({ id, title, year });
     if (!out.ok) return res.status(404).json({ error: out.error || 'Filme não encontrado.' });
     novelasLog.info('dub', `${title} (${year}) · ${out.servers.length} servidor(es) no RedeCanais`);
-    res.json({ ok: true, film: out.film, title: out.title, year: out.year, poster: out.poster, sinopse: out.sinopse || '', servers: out.servers });
+    res.json({ ok: true, id: out.id || 0, film: out.film, title: out.title, year: out.year, poster: out.poster, sinopse: out.sinopse || '', servers: out.servers });
   } catch (err) {
     novelasLog.err('dub', err.message);
     res.status(502).json({ error: 'Não consegui falar com o RedeCanais agora.' });

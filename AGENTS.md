@@ -507,7 +507,17 @@ desligada. Código: `lib/dublados.js` (resolução), `lib/tmdbLite.js` (catálog
   soltos, além de iframe e `.m3u8/.mp4`. Se o motor do `websearch` voltar vazio, cai numa busca simples
   (DDG/Bing pelo `fetchSmart`) e sonda os 8 primeiros links — também com `via` no Logs. O painel mostra "Outras fontes (N)" mesmo quando o RedeCanais
   falha; clique abre o embed (ou `<video>` + hls.js quando é mídia direta).
-- **Por que embed e não extração**: os seis players bloqueiam extração server-side — SuperFlix
+- **Extração que FUNCIONA (dublado PT-BR)**: o player do redecanais "Servidor 6" é o vidsrc
+  (`vidsrc.sh` → `stellarconductornexus`). `lib/dublados.extractStream` chama
+  `adproxy/lib/vidsrc.resolveVidsrc({ id, type:'movie', dsLang:'pob,pt,en' })` (pede **áudio português**
+  primeiro), pega a master assinada e entrega pelo proxy do Render (`/api/dublados/media`). Dois detalhes
+  que custaram tempo: (1) a master traz `?token=JWT` e os **filhos não herdam a query** — a resolução de
+  URL relativa descarta, então `novelasMedia.rewritePlaylist` **repropaga o `token`** para cada
+  filho (sem isso, 403 Cloudflare em todo segmento); (2) os segmentos vêm rotulados `text/html` mas são
+  **MPEG-TS de verdade** (começam com 0x47) — não confie no MIME, o hls.js toca. Testado tocando:
+  `readyState 4` e `currentTime` andando em Megamente e Duna. Como passa pelo servidor, o vídeo gasta a
+  banda dele: local é de graça; no Render é admin-only (5 GB) — o modo "0 byte" exigiria o relay do IP.
+- **Embeds (alternativa)**: os seis players bloqueiam extração server-side — SuperFlix
   (`superflixapi.boats`) responde Turnstile; `mgeb.lat|space` entrega um HLS cujo proxy `hls.php`
   devolve **HTML no lugar da playlist** (token decodifica para página); `myembed.biz` não tem player;
   `embedplay.vip` redireciona para `/auth/`; `fembed1.lol` é só o hub; `vidsrc.sh` usa token **preso ao

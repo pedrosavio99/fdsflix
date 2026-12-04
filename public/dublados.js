@@ -296,7 +296,20 @@
     hero.appendChild(info);
     detailEl.appendChild(hero);
 
-    detailEl.appendChild(el('div', 'dub-sectitle', 'RedeCanais'));
+    if (data.id) {
+      detailEl.appendChild(el('div', 'dub-sectitle', 'Direto no fdsFlix (extraído do player, dublado)'));
+      var exBox = el('div', 'dub-servers');
+      var exBtn = el('button', '', '▶ Tocar dublado (extraído)');
+      exBtn.type = 'button';
+      exBtn.style.background = 'var(--brand)';
+      exBtn.style.borderColor = 'var(--brand)';
+      exBtn.style.color = '#fff';
+      exBtn.addEventListener('click', function () { playExtracted(data, exBtn); });
+      exBox.appendChild(exBtn);
+      detailEl.appendChild(exBox);
+    }
+
+    detailEl.appendChild(el('div', 'dub-sectitle', 'RedeCanais · players do site (podem pedir verificação)'));
     var serversBox = el('div', 'dub-servers');
     serversBox.id = 'dubServers';
     detailEl.appendChild(serversBox);
@@ -352,7 +365,53 @@
       });
   }
 
+  function playExtracted(data, btn) {
+    var oldOpen = detailEl.querySelector('.dub-open');
+    if (oldOpen) oldOpen.remove();
+    Array.prototype.forEach.call(detailEl.querySelectorAll('.dub-servers button'), function (b) { b.classList.remove('on'); });
+    if (btn) btn.classList.add('on');
+    frameBox.textContent = '';
+    var wait = el('div', 'dub-wait', 'Extraindo o vídeo do player…');
+    wait.id = 'dubWait';
+    frameBox.appendChild(wait);
+    setNote('Extraindo a playlist do player… (pode levar ~5 s)');
+    api('/api/dublados/stream?id=' + data.id)
+      .then(function (d) {
+        setNote('');
+        playMedia(d.url, 'Dublado · extraído');
+      })
+      .catch(function (err) {
+        setNote(err.message, 'err');
+        var w = document.getElementById('dubWait');
+        if (w) w.textContent = 'Não consegui extrair agora. Use um dos players abaixo.';
+      });
+  }
+
+  function playMedia(url, label) {
+    frameBox.textContent = '';
+    var video = el('video');
+    video.controls = true;
+    video.playsInline = true;
+    video.style.cssText = 'width:100%;height:100%;background:#000';
+    frameBox.appendChild(video);
+    if (window.Hls && window.Hls.isSupported()) {
+      var h = new window.Hls({ enableWorker: true, lowLatencyMode: false });
+      h.on(window.Hls.Events.ERROR, function (e, d) {
+        if (!d || !d.fatal) return;
+        setNote('O vídeo extraído caiu (' + (d.details || 'erro') + '). Tente de novo ou use um player abaixo.', 'err');
+      });
+      h.loadSource(url);
+      h.attachMedia(video);
+    } else {
+      video.src = url;
+    }
+    video.play().catch(function () {});
+    setNote(label + ': tocando direto pelo fdsFlix (sem anúncios).');
+  }
+
   function playSource(src, btn) {
+    var oldOpen = detailEl.querySelector('.dub-open');
+    if (oldOpen) oldOpen.remove();
     Array.prototype.forEach.call(detailEl.querySelectorAll('.dub-servers button'), function (b) { b.classList.remove('on'); });
     if (btn) btn.classList.add('on');
     frameBox.textContent = '';
@@ -380,6 +439,12 @@
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.setAttribute('title', src.site || 'fonte');
     frameBox.appendChild(frame);
+    var opener = el('a', 'dub-open', 'Não carregou? Abrir no site ↗');
+    opener.href = src.url;
+    opener.target = '_blank';
+    opener.rel = 'noopener noreferrer';
+    opener.style.cssText = 'display:inline-block;margin-top:8px;font-size:.8rem;color:var(--brand)';
+    detailEl.appendChild(opener);
     setNote('Abrindo ' + (src.site || 'fonte') + '…');
   }
 
@@ -420,6 +485,7 @@
     api('/api/dublados/servers?url=' + encodeURIComponent(url))
       .then(function (d) {
         showFilm({
+          id: d.id || 0,
           title: (d.title || 'Filme').replace(/\s*\(\d{4}\)\s*$/, ''),
           year: d.year || 0,
           poster: d.poster || '',
@@ -438,6 +504,8 @@
 
   function playServer(server, btn) {
     state.server = server;
+    var old = detailEl.querySelector('.dub-open');
+    if (old) old.remove();
     Array.prototype.forEach.call(detailEl.querySelectorAll('.dub-servers button'), function (b) { b.classList.remove('on'); });
     if (btn) btn.classList.add('on');
     frameBox.textContent = '';
@@ -448,7 +516,13 @@
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.setAttribute('title', server.label);
     frameBox.appendChild(frame);
-    setNote('Servidor ' + server.n + ': se não carregar, tente outro (os embeds bloqueiam uns aos outros).');
+    var open = el('a', 'dub-open', 'Não carregou? Abrir no site ↗');
+    open.href = server.url;
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    open.style.cssText = 'display:inline-block;margin-top:8px;font-size:.8rem;color:var(--brand)';
+    detailEl.appendChild(open);
+    setNote('Servidor ' + server.n + ': se não carregar no player, use o link acima (abre direto no site).');
   }
 
   /* ---------------- admin ---------------- */

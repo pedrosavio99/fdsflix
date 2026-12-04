@@ -195,9 +195,11 @@ async function decryptStreamUrls(streamUrls, vs) {
 async function resolveVidsrcOnce(options, jar, onStep = () => {}) {
   const { id, type = 'movie', season = 1, episode = 1 } = options;
   const isTv = type === 'tv';
-  const embed = isTv
+  let embed = isTv
     ? `https://vidsrc.sh/embed/tv/${encodeURIComponent(id)}/${Number(season) || 1}/${Number(episode) || 1}/`
     : `https://vidsrc.sh/embed/movie/${encodeURIComponent(id)}/`;
+  // ds_lang=pob,pt,en pede áudio português (dublado) primeiro; sem isso o player vem em inglês.
+  if (options.dsLang) embed += `?ds_lang=${encodeURIComponent(String(options.dsLang))}`;
 
   const page = await fetchText(embed, { Referer: 'https://vidsrc.sh/' }, 20000, jar);
   onStep({ name: 'embed', ...pageInfo(page), ms: page.ms, hasDataApi: /data-api=/i.test(page.text) });
