@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>fdsFlix · Acessos</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#0b0b10">
 <style>
   :root {
     --bg: #f6f7f9; --card: #fff; --ink: #14181f; --muted: #66707e; --line: #e3e6eb;
@@ -47,7 +51,13 @@
   .muted { color: var(--muted); }
   #msg { color: var(--muted); font-size: 12px; }
   .search { margin-bottom: 8px; width: 100%; max-width: 320px; }
+  /* dentro do Painel admin (iframe ?embed=1): mesmo tema escuro do painel, sem o link "voltar" nem o título duplicado */
+  html.embed { --bg: #0b0b10; --card: #14141d; --ink: #f2f2f7; --muted: #a9a9bd; --line: #2a2a3a; --bar: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --warnbg: #3a2f10; color-scheme: dark; }
+  html.embed h1 { display: none; }
+  html.embed main { max-width: none; padding: 14px 18px 22px; }
+  html.embed header { justify-content: flex-end; }
 </style>
+<script>if (/[?&]embed=1\b/.test(location.search)) document.documentElement.classList.add('embed');</script>
 </head>
 <body>
 <main>

@@ -297,7 +297,7 @@
     detailEl.appendChild(hero);
 
     if (data.id) {
-      detailEl.appendChild(el('div', 'dub-sectitle', 'Direto no fdsFlix (extraído do player, dublado)'));
+      detailEl.appendChild(el('div', 'dub-sectitle', 'Direto no fdsFlix (extraído do player — precisa de IP residencial)'));
       var exBox = el('div', 'dub-servers');
       var exBtn = el('button', '', '▶ Tocar dublado (extraído)');
       exBtn.type = 'button';
@@ -478,7 +478,7 @@
       .catch(function (err) {
         setNote(err.message, 'err');
         var w = document.getElementById('dubWait');
-        if (w) w.textContent = (err.reason || err.message) + ' — use um dos players abaixo enquanto isso.';
+        if (w) w.textContent = (err.reason || err.message);
       });
   }
 

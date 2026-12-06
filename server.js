@@ -41,6 +41,29 @@ const watchStats = require('./lib/watchStats');
 const playReports = require('./lib/playReports');
 const egress = require('./lib/egressMeter');
 egress.install(); // mede também o que o servidor ENVIA por iniciativa própria (o "Service-Initiated" do Render)
+// Mapa de saúde do sistema (admin): só OBSERVA — embrulha fetch/console e mede as rotas. Ver lib/serviceMap.js.
+const { createServiceMap } = require('./lib/serviceMap');
+const memo = (fn, ms) => { let at = 0; let val; return () => { const t = Date.now(); if (t - at > ms) { val = fn(); at = t; } return val; }; };
+const serviceMap = createServiceMap({
+  loadMonitor: { current: () => loadMonitor.current() },
+  streamGuard: { stats: () => streamGuard.stats() },
+  breaker: () => breakerState(),
+  vidsrcHealth: () => vidsrcHealth(),
+  poolBases: () => usageLedger.getPool(),
+  poolSnapshot: memo(() => usageLedger.snapshot(), 10000),
+  adBases: () => adshieldFallback.nodes(),
+  adSnapshot: () => adshieldFallback.snapshot(),
+  torrentNodes: () => torrentNodes.publicNodes(),
+  torrentSnapshot: memo(() => torrentNodes.snapshot(torrentNodes.publicNodes()), 10000),
+  cinepro: () => cineproRunner.getStatus(),
+  storage: () => usageLedger.storageStatus(),
+  novelasRate: () => novelasflix.rateLimitState(),
+  novelasLog: { list: (n) => novelasLog.list(n) },
+  siteState: () => site.adminView(),
+  egressReport: () => egress.report({ days: 31 })
+});
+serviceMap.tapConsole();
+serviceMap.tapFetch();
 const poolKit = require('./lib/poolKit');
 const rokuKit = require('./lib/rokuKit');
 const torrentSearch = require('./lib/torrentSearch');
@@ -129,6 +152,7 @@ const loadMonitor = createLoadMonitor({
 });
 loadMonitor.start();
 app.use(loadMonitor.middleware);
+app.use(serviceMap.middleware);
 
 // Manutenção (tela do administrador "Site"): com o switch ligado a API e o /hls/ recusam os visitantes com 503; o admin
 // (senha 118111) passa direto. O estado e a saúde nunca são bloqueados. Falha na leitura do estado = deixa passar.
@@ -648,6 +672,27 @@ app.get('/api/admin/egress', requireApiKey, requireStatsKey, async (req, res) =>
 app.get('/api/admin/load', requireApiKey, requireStatsKey, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json(loadMonitor.snapshot({ lite: String(req.query.lite || '') === '1' }));
+});
+
+// Mapa de saúde do sistema: nós, ligações, jornadas, gargalos e rotas (painel do admin → Mapa).
+app.get('/api/admin/system', requireApiKey, requireStatsKey, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try { res.json(serviceMap.snapshot()); } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// "Testar agora": chamada leve a cada serviço (no máx. 1 a cada 15 s); não entra nas estatísticas.
+app.post('/api/admin/system/probe', requireApiKey, requireStatsKey, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try { res.json(await serviceMap.probeAll()); } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Logs detalhados do processo (console + eventos de estado + Novelas). ?service=&level=warn|err&q=&limit=&since=
+app.get('/api/admin/system/logs', requireApiKey, requireStatsKey, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(serviceMap.queryLogs({
+    service: String(req.query.service || ''), level: String(req.query.level || ''), q: String(req.query.q || '').slice(0, 80),
+    limit: Number(req.query.limit) || 300, since: Number(req.query.since) || 0
+  }));
 });
 
 // Testa TODAS as fontes da cascata para um título e devolve quem entregou o quê (painel "Outras

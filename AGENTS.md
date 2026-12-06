@@ -488,6 +488,12 @@ desligada. Código: `lib/dublados.js` (resolução), `lib/tmdbLite.js` (catálog
 
 - **Catálogo**: populares do TMDB em pt-BR (`/api/dublados/list`). A grade do RedeCanais é montada por JS
   e a busca `/search/` responde **403 até pelo relay** — não dá para listar o site.
+- **Borda > relay para o redecanais**: o relay comum (`/?u=`) leva **403 challenge** do Cloudflare do
+  redecanais a partir do Render, mas a rota de mídia da borda (`<worker>/m/<token>`, `edgeMedia.edgeUrl`)
+  **passa** (testado: página 200/178 KB e API do Dooplay 200 JSON). Por isso `lib/dublados.fetchText`
+  tenta a **borda primeiro** e só depois direto/relay — é o que faz a aba listar servidores no Render
+  para **todos** os visitantes. O vidsrc.sh, por outro lado, responde **502 na borda** (o provedor
+  barra o Worker), então a extração continua só em IP residencial.
 - **Rede (o que fazia "não encontrado" no Render)**: toda busca da aba passa pelo
   `extractFetch.fetchSmart` (direto → relay residencial → **Worker**). Do datacenter o `/filme/<slug>/`,
   a API do Dooplay e as páginas de "outras fontes" levam desafio do Cloudflare no direto e respondem
@@ -691,8 +697,18 @@ Agora (`watchRelayStart` em `public/index.html`): `via:'adshield'` sem o começo
   pt/en/resto. Só existe se a fonte tiver alguma legenda de outro idioma para traduzir.
 - Testes: `test/streamOptions.test.js`. Verificado no Firefox (Playwright) em desktop e 390 px.
 
+## Painel admin único + Mapa do sistema + Logs (2026-12)
+
+Botão **Painel** (`#adminConsoleOpen`, `public/admin.js`) na barra do admin: um diálogo com menu lateral que junta TUDO do admin (Visão geral: Mapa do sistema, Logs detalhados · Operação: Carga e banda, Acessos · Fontes e entrega: Outras fontes e torrents, Novelas, Vercels e falhas · Site: Site e manutenção, Pix, Aparelhos · Sair). Os botões antigos da barra ficam escondidos (`.fds-folded`) e **nenhum módulo antigo foi reescrito**: o painel pega o `<dialog>` de cada módulo (`loadDialog`, `siteDialog`, `pixDialog`, `cfgDialog`, `devDialog`, `tokyoDialog`), muda de lugar para dentro do painel, abre sem `showModal()` e clica no botão antigo com uma marca `internal` para o módulo carregar seus dados; ao trocar de seção chama `dlg.close()` e devolve o diálogo ao lugar. Um interceptor de clique (fase de captura) redireciona cliques nos botões antigos, inclusive os programáticos (`sitegate.js`, alerta flutuante do `load.js`, `#bwCorner`), para a seção certa (`FOLD` em `admin.js`). `Acessos` é o `visitors.html?embed=1` num iframe (tema escuro via `html.embed`). A última seção fica em `sessionStorage['fdsflix.adminSection']`. `window.FdsAdmin.open(id, opts)` abre qualquer seção.
+- **Mapa do sistema** (`public/sysmap.js`, `FdsSysMap.mountMap`): grafo SVG em 5 faixas (Quem usa / Servidor / Dados / Fontes de vídeo / Entrega do vídeo) com ligações, zoom/arrastar, inspetor do nó (métricas, sparklines, depende de / quem usa, "Ver logs"), lista "Gargalos e alertas", "Jornadas" (cadeias abrir-filme/TV/novela… com o elo mais fraco marcado; passos `any`/`all`) e tabela "Onde o servidor gasta tempo" (rotas por grupo). Atualiza a cada 4 s; "⚡ Testar agora" faz a sondagem ativa.
+- **Logs detalhados** (`FdsSysMap.mountLogs`): filtro por serviço/nível/texto, ao vivo, copiar. Segredos saem como `***`.
+- **Servidor** (`lib/serviceMap.js`, só observa, nunca altera resposta): embrulha `globalThis.fetch` (chamadas/falhas/bloqueios/latência por host, baldes de 1 min, 31 mantidos), `console.*` (anel de 2000 linhas, com redação) e um middleware por grupo de rota. Estado do nó: `ok|idle|warn|bad|off` (falha ≥25% amarelo, ≥60% vermelho; p95 ≥10 s/25 s). Sondagem ativa (`probeAll`, 1 por 15 s, 6 simultâneas, 7 s, com o `fetch` cru para não contar como tráfego); falha só de sondagem em fonte (Cloudflare barra datacenter) **nunca passa de amarelo**. Rotas admin: `GET /api/admin/system`, `POST /api/admin/system/probe`, `GET /api/admin/system/logs`. `RENDER_EGRESS_GB` (padrão 5) é a cota da banda do Render usada no mapa. Para criar nó novo: `SERVICES`/`EDGES`/`PATHS`/`HINTS` em `lib/serviceMap.js` (o teste confere integridade do catálogo).
+- **Novelas (público)** reescrita no estilo do site (`public/novelas.js`): página cheia no padrão da TV ao vivo (`.nvl`, z-index 25, `html.nvl-open`), destaque `.hero` com cartaz desfocado, grade `.card/.poster-wrap` com rolagem infinita, e a novela abre no **mesmo modal do filme** (`.modal`: vídeo + temporadas/episódios, 1 coluna no celular). Esc fecha modal e depois a página; "continuar de onde parou" por novela (`fdsflix.nv.last.<slug>`). API, hls.js, retry (`nocache=1`) e `/api/novelas/report` ficaram iguais. O aviso/interruptor de admin é uma faixa `.admin-only` ("Tornar pública" + "Estado e logs" → Painel › Novelas); o toggle, o estado da entrega e os logs vivem na seção Novelas do painel.
+- **Favicon** (`public/favicon.svg` + `.ico`/PNGs 32/180/512, links no `<head>` do `index.html` e `visitors.html`).
+- **Verificado** no Chromium headless (Playwright) a 1440 px e 390 px: mapa, inspetor, lista, logs, as 8 seções incorporadas (diálogos voltam ao lugar ao fechar), Novelas (grade, detalhe, erro de reprodução neutro para quem não é admin). **Não verificado:** reprodução real de novela (o Chromium do teste não decodifica H.264/TS: `bufferAppendError`), nem o painel com tráfego real no Render. Testes: `test/serviceMap.test.js`, `test/adminPanel.test.js`.
+
 ## Como rodar e testar
 
-- `npm start` (porta `PORT`, padrão 3000) · `npm test` (398 testes, `node --test test/*.test.js`).
+- `npm start` (porta `PORT`, padrão 3000) · `npm test` (436 testes, `node --test test/*.test.js`).
 - Manutenção/"mudamos de URL": tela "Site" do admin (`lib/siteStatus.js`, `public/sitegate.js`, `public/site.js`; tabela `pix_settings` no Supabase).
 - Docs: `docs/DEPLOY-RENDER.md`, `docs/VERCEL-POOL.md`, `docs/TV-AO-VIVO.md`, `docs/VISITANTES.md`, `docs/API.md`.
